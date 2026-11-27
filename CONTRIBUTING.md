@@ -44,13 +44,14 @@ The desktop app (`desktop/`) is Rust: its own checks and setup are in
 [docs/desktop.md](docs/desktop.md#developing), and its CI runs only when it
 changes.
 
-The parity tests run the real `prs.ps1`, `pr-description.ps1` and
-`crash-triage.ps1` of the Aurora Viewer repository against the same fixtures
-as their TypeScript ports (`src/domain/pr-state.ts`,
-`src/domain/pr-description.ts`, `src/domain/crash-report.ts`). They need
-`pwsh` (CI has it). When the rules of one change, its port, its fixtures and
-its commit (`PRS_PS1_COMMIT`, `PR_DESCRIPTION_COMMIT`,
-`CRASH_TRIAGE_COMMIT`) move together.
+The parity tests run the real `prs.ps1`, `pr-description.ps1`,
+`crash-triage.ps1` and `pr-slots.ps1` of the Aurora Viewer repository against
+the same fixtures as their TypeScript ports (`src/domain/pr-state.ts`,
+`src/domain/pr-description.ts`, `src/domain/crash-report.ts`,
+`src/domain/pr-slots.ts`). They need `pwsh` (CI has it). When the rules of
+one change, its port, its fixtures and its commit (`PRS_PS1_COMMIT`,
+`PR_DESCRIPTION_COMMIT`, `CRASH_TRIAGE_COMMIT`, `PR_SLOTS_COMMIT`) move
+together.
 
 ## Pull requests
 

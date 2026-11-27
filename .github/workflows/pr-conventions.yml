@@ -1,0 +1,60 @@
+# Checks a pull request's title and description (scripts/pr-conventions.mjs)
+# and sets the type and area labels its title gives; the release notes group
+# by them (.github/release.yml). Labels the script doesn't manage are left
+# alone. Dependabot's own runs only get the check: their token can't label,
+# and .github/dependabot.yml labels them.
+name: PR conventions
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-conventions-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  title-and-description:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/pr-conventions.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { checkPr, MANAGED_LABELS } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/pr-conventions.mjs`);
+            const pr = context.payload.pull_request;
+            const { errors, labels } = checkPr({ title: pr.title, body: pr.body, author: pr.user?.login });
+
+            // Bots' runs (a read-only token) and forks don't label; nor does a title that gives no labels.
+            const canLabel = !context.actor.endsWith('[bot]') && pr.head.repo?.full_name === pr.base.repo.full_name;
+            let labelled = 'left as they are';
+            if (canLabel && labels) {
+              const issue = { owner: context.repo.owner, repo: context.repo.repo, issue_number: pr.number };
+              // The labels now, not the event's (another run or a person may have changed them since).
+              const live = (await github.rest.issues.listLabelsOnIssue({ ...issue, per_page: 100 })).data.map((l) => l.name);
+              const next = [...live.filter((l) => !MANAGED_LABELS.includes(l)), ...labels];
+              const same = next.length === live.length && next.every((l) => live.includes(l));
+              if (!same) await github.rest.issues.setLabels({ ...issue, labels: next });
+              labelled = `set to ${labels.join(', ')}`;
+              core.info(`labels: ${next.join(', ')}${same ? ' (unchanged)' : ''}`);
+            }
+
+            if (errors.length) {
+              await core.summary
+                .addHeading('Fix the pull request', 3)
+                .addRaw(`${errors.map((e) => `- ${e}`).join('\n')}\n\n`)
+                .addRaw('Edit the title or the description: this check runs again on its own.')
+                .write();
+              core.setFailed(errors.join('\n'));
+            } else {
+              await core.summary.addRaw(`Title and description follow the rules. Type and area labels: ${labelled}.`).write();
+            }

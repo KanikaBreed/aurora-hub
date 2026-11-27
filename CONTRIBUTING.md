@@ -57,11 +57,16 @@ its fixtures and `PRS_PS1_COMMIT` move together.
 4. Open the pull request with a title and a description that follow the
    rules below, and the template filled in. Screenshots of a UI change use
    fixture data, never a real deployment.
-5. A maintainer reviews it. `src/auth/`, `src/webhooks/`, `src/http/` and
+5. A maintainer reviews it, the way [docs/reviewing.md](docs/reviewing.md)
+   describes: reading it first shows what a review looks for. The review is
+   a comment: `## Changes requested` when something must change (push a
+   commit of your own, not only a merge of `main`, and the pull request
+   comes back to the queue), or `## Review` with its verdict. `src/auth/`, `src/webhooks/`, `src/http/` and
    `.github/` always need a code owner's review.
 
-The first workflow run of a new contributor waits for a maintainer's
-approval: that is normal.
+The workflow runs of an outside contributor wait for a maintainer's
+approval, given once they have read what the runs would do: that is
+normal.
 
 ## Pull request titles and descriptions
 

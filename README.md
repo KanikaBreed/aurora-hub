@@ -33,9 +33,10 @@ a read-only token's, without an App: [GitHub App](docs/github-app.md)).
   ([the dashboard](docs/dashboard.md#search-and-pages)).
 - **The merge queue, live**: each PR's stage, with timers for its time in
   the queue and its merge group's CI.
-- **My queue**: your PRs, then the next PRs to review and your issues,
-  ordered by board Priority, the labels the planners choose, and time
-  waiting ([Priorities](docs/priorities.md)).
+- **My queue**: your PRs, then Next up, your issues and the next PRs to
+  review in one list, ordered by board Priority, the labels the planners
+  choose (PR review among them), and time waiting; a planner's limits keep
+  only what matches them ([Priorities](docs/priorities.md)).
 - **Builds**: `main`'s CI, merge-queue runs, nightly and stable releases, and
   the self-hosted runners with their queues.
 - **The board, milestones, epics and `TASKS.md`**, the board and
@@ -46,7 +47,7 @@ a read-only token's, without an App: [GitHub App](docs/github-app.md)).
   came, how many this week, versions and systems; and the reports the triage
   hasn't reached ([the dashboard](docs/dashboard.md)).
 - **Today** at `/today`: only what needs you now, in the order the planners
-  set (Priority, then the profiles' labels): your sessions and PRs waiting on
+  set (Priority, then the profiles' entries, within their limits): your sessions and PRs waiting on
   you, your reviews, a maintainer's decisions and merges, the issues you are
   working on, urgent or stalled ones flagged
   ([the dashboard](docs/dashboard.md#today)).
@@ -92,7 +93,7 @@ only draws it. The rules for each are in [the dashboard](docs/dashboard.md).
 | `waiting`    | PRs waiting on their author: draft, CI failed, changes asked            |
 | `review`     | PRs waiting for a review                                                |
 | `outside`    | Outside contributors' PRs: runs to approve, descriptions, review slots  |
-| `me`         | My queue: your PRs, Next to review, your issues                         |
+| `me`         | My queue: your PRs, Next up (your issues and PRs to review)             |
 | `builds`     | `main`'s CI, merge-queue runs, releases, self-hosted runners            |
 | `board`      | Open issues per Status of the project board                             |
 | `milestones` | Open milestones, and those closed in the last 30 days                   |

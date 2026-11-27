@@ -84,6 +84,10 @@ export function TodayPage() {
           shows where the team's work stands.
         </p>
       ) : null}
+      {data.limited ? (
+        // On the page, between cards: a footnote's margins, not a card's hint.
+        <p className="footnote">{data.limited} more left out by the limits of your profile or the team focus.</p>
+      ) : null}
     </main>
   );
 }

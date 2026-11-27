@@ -126,15 +126,15 @@ describe('Today', () => {
       since: '2026-11-01T00:00:00Z',
       issue: { status: 'In progress', prs: [7] },
     });
-    expect(item('issue-30')?.rank).toEqual({ priority: 'Urgent', label: null });
+    expect(item('issue-30')?.rank).toEqual({ priority: 'Urgent', label: null, review: false });
     expect(m).toMatchObject({ planner: true, count: 11, mainRed: null });
   });
 
   it("follows the planner's order: Priority, then her profile's and the team focus's labels, then the longest waiting", () => {
     const queue: QueueChoice = {
       profiles: [
-        { id: 1, name: 'Release', description: '', labels: ['ui'] },
-        { id: 2, name: '@alice', description: '', labels: ['audio'], owner: 'alice' },
+        { id: 1, name: 'Release', description: '', entries: [{ label: 'ui', hard: false }] },
+        { id: 2, name: '@alice', description: '', entries: [{ label: 'audio', hard: false }], owner: 'alice' },
       ],
       teamProfileId: 1,
       picks: {},
@@ -210,7 +210,29 @@ describe('Today', () => {
     ]);
     const m = buildToday('alice', { ...s, queue: { ...queue, picks: { alice: 2 } } });
     expect(m.focus).toEqual({ team: 'Release', mine: null, mineIsOwn: true });
-    expect(m.groups.find((g) => g.id === 'you')?.items[0]?.rank).toEqual({ priority: 'High', label: null });
+    expect(m.groups.find((g) => g.id === 'you')?.items[0]?.rank).toEqual({
+      priority: 'High',
+      label: null,
+      review: false,
+    });
+    expect(m.limited).toBe(0);
+
+    // A limit of the team focus: only her ui issue is left to pick up, the others are counted;
+    // her own PRs, already hers to move, all stay.
+    const uiOnly: QueueChoice = {
+      ...queue,
+      profiles: [{ id: 1, name: 'Release', description: '', entries: [{ label: 'ui', hard: true }] }],
+    };
+    const limited = buildToday('alice', { ...s, queue: uiOnly });
+    expect(order(uiOnly)).toEqual({
+      you: [
+        ['pr-42', null],
+        ['pr-41', 'ui'],
+        ['pr-40', null],
+      ],
+      issues: [['issue-51', 'ui']],
+    });
+    expect(limited.limited).toBe(5);
   });
 
   it('ranks by the time an item shows: a PR in its Ship lane, a flagged issue since its last update', () => {
@@ -245,6 +267,39 @@ describe('Today', () => {
       ['issue-71', '2026-11-12T00:00:00Z'],
       ['issue-70', '2026-11-20T00:00:00Z'],
     ]);
+  });
+
+  it('places the next reviews by the PR review entry, and counts what the limits take, once', () => {
+    const focus = (entries: QueueChoice['profiles'][number]['entries']): QueueChoice => ({
+      profiles: [{ id: 1, name: 'Focus', description: '', entries }],
+      teamProfileId: 1,
+      picks: {},
+    });
+    const tags = (m: ReturnType<typeof buildToday>, id: string) =>
+      m.groups.find((g) => g.id === id)?.items.map((i) => [i.key, i.rank?.label ?? null, i.rank?.review ?? null]);
+    // A soft review entry: the next reviews say it placed them; the reviews she is in don't match it.
+    const soft = buildToday('alice', snap({ queue: focus([{ review: true, hard: false }]) }));
+    expect(tags(soft, 'review')).toEqual([
+      ['pr-4', null, false],
+      ['pr-5', 'PR review', true],
+    ]);
+    expect(soft.limited).toBe(0);
+
+    // A ui limit: #5 loses its place in the next reviews and is counted; #8 too, but as a
+    // maintainer's work (runs to approve) it still shows, so it isn't. Her three issues go.
+    const ui = focus([{ label: 'ui', hard: true }]);
+    const planner = buildToday('alice', snap({ queue: ui }));
+    expect(keys(planner).review).toEqual(['pr-4']);
+    expect(keys(planner).maintain).toContain('pr-8');
+    expect(keys(planner).issues).toBeUndefined();
+    expect(planner.limited).toBe(1 + 3);
+    // Not a planner: #8 shows nowhere, so it counts.
+    expect(buildToday('alice', snap({ queue: ui, planners: [] })).limited).toBe(2 + 3);
+
+    // A limit on reviews keeps the next reviews; the issues are counted.
+    const reviewsOnly = buildToday('alice', snap({ queue: focus([{ review: true, hard: true }]) }));
+    expect(keys(reviewsOnly).review).toEqual(['pr-4', 'pr-5']);
+    expect(reviewsOnly.limited).toBe(3);
   });
 
   it("leaves the maintainer's group to planners", () => {

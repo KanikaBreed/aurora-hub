@@ -35,7 +35,7 @@ address, author, labels and size. `pr`, the PR as the cards show it (CI,
 review, merge queue), is there while it is open and `null` once it is
 merged or closed; `mergedAt` and `closedAt` say when. `description` says
 what an open PR's description misses, by the description check's rules
-([the dashboard](dashboard.md#prs-side-panel-next-to-review-conflicts)):
+([the dashboard](dashboard.md#prs-side-panel-prs-to-review-conflicts)):
 `problems`, each with `part` (`Issue line`, `Sections` or a section's name)
 and `text` (the check's sentence, Markdown), and `templateUrl`, the one link
 the sentences make (they quote the author's headings, links included, which
@@ -77,7 +77,8 @@ the latest snapshot and the rows it doesn't hold:
 
 - `GET /api/people/:login`: `prs` (their open PRs, each with its Ship
   `lane`, `laneLabel`, `since`, `age`, `why`, and `onHold`), `reviewing`,
-  `next` (what they'd review next), `issues` (open ones assigned to them, by
+  `next` (what they'd review next, within their profiles' limits),
+  `nextLimited` (how many the limits took from it), `issues` (open ones assigned to them, by
   board column: `{ status, items }`), `epics`, `work` (their agent tasks and
   sessions, or null), `merged` (their latest 10) and `lastActive` (their own
   last commit, review or report). Any login GitHub allows; someone with
@@ -119,17 +120,21 @@ a 503 with `Retry-After` ([sign-in](github-app.md#sign-in)). At most 20 per pers
 
 ## Priorities
 
-| Request                                          | Returns                                                                        | Token |
-| ------------------------------------------------ | ------------------------------------------------------------------------------ | ----- |
-| `GET /api/priorities`                            | Queue profiles, team focus, your pick, people, history                         | read  |
-| `POST /api/priorities/preview`                   | `{"labels":[…]}` → the order those labels give                                 | read  |
-| `PUT /api/priorities/pick`                       | `{"profileId":n\|null,"login":…}`: someone's profile: planners                 | no    |
-| `PUT /api/priorities/mine`                       | `{"labels":[…],"login":…}`: someone's own labels, made their profile: planners | no    |
-| `DELETE /api/priorities/mine?login=`             | Drops someone's own labels: planners                                           | no    |
-| `POST/PUT/DELETE /api/priorities/profiles[/:id]` | Shared profiles: planners only                                                 | no    |
-| `PUT /api/priorities/team`                       | The team focus: planners only                                                  | no    |
+| Request                                          | Returns                                                                         | Token |
+| ------------------------------------------------ | ------------------------------------------------------------------------------- | ----- |
+| `GET /api/priorities`                            | Queue profiles, team focus, your pick, people, history                          | read  |
+| `POST /api/priorities/preview`                   | `{"entries":[…],"teamEntries":[…]}` → `{up, limited}`, the order they give      | read  |
+| `PUT /api/priorities/pick`                       | `{"profileId":n\|null,"login":…}`: someone's profile: planners                  | no    |
+| `PUT /api/priorities/mine`                       | `{"entries":[…],"login":…}`: someone's own labels, made their profile: planners | no    |
+| `DELETE /api/priorities/mine?login=`             | Drops someone's own labels: planners                                            | no    |
+| `POST/PUT/DELETE /api/priorities/profiles[/:id]` | Shared profiles: planners only                                                  | no    |
+| `PUT /api/priorities/team`                       | The team focus: planners only                                                   | no    |
 
-Without `login`, a planner's request is about their own profile.
+A profile's `entries` are in order, each `{"label":"bug","hard":false}` or
+`{"review":true,"hard":false}` (the PRs ready for a review); `hard: true`
+makes the entry a limit. A shared profile is sent as
+`{"name","description","entries"}`. Without `login`, a planner's request is
+about their own profile.
 `PUT /api/priorities/mine` answers 409 with `overlaps` (`[{label, owner}]`)
 when another person's own labels already have one of the labels: two
 people's own labels never share a label.

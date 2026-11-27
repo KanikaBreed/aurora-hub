@@ -5,7 +5,27 @@
 // says "something changed": each connection rebuilds its user's own model
 // from the latest snapshot. Each snapshot is also handed to `onSnapshot`
 // (the notifications).
+//
+// What someone sees follows their access (src/access/): with everything,
+// the shared models as published; otherwise models built from the snapshot
+// as their rule scopes it, once per distinct access per snapshot. A change
+// of the rules is published on `widget:access`, for every page to be sent
+// its widgets again; a change of what the rules read (an issue's or a PR's
+// labels, assignees, the board's QA field, the reviews) on `widget:scope`,
+// for the pages of those who see only some to be sent theirs again: the
+// shared models may not change with it.
 
+import {
+  type Access,
+  type AccessRules,
+  accessKey,
+  resolveAccess,
+  scopeSnapshot,
+  seesAllShared,
+  type Visibility,
+  visibilityFor,
+} from '../access/access.js';
+import { loadAccessRules } from '../access/store.js';
 import type { FileConfig } from '../config/config.js';
 import type { Db } from '../db/client.js';
 import type { Bus } from '../redis.js';
@@ -33,8 +53,19 @@ export interface WidgetServiceOptions {
   onSnapshot?: (snap: Snapshot) => Promise<void> | void;
 }
 
+/** Who a model is built for: their login and the roles of their sign-in teams. */
+export interface Viewer {
+  login: string;
+  roles: string[];
+}
+
+/** The channel a change of the access rules is published on. */
+export const ACCESS_CHANNEL = 'widget:access';
+/** The channel a change of what the rules read is published on. */
+export const SCOPE_CHANNEL = 'widget:scope';
+
 /** A model without its computedAt, to tell a real change from a recompute. */
-const content = (m: { computedAt?: string }) => JSON.stringify({ ...m, computedAt: undefined });
+export const content = (m: { computedAt?: string }) => JSON.stringify({ ...m, computedAt: undefined });
 
 export class WidgetService {
   private snapshot: Snapshot | null = null;
@@ -44,6 +75,14 @@ export class WidgetService {
   private timer: NodeJS.Timeout | null = null;
   private running: Promise<void> | null = null;
   private again = false;
+  private rules: AccessRules = { roles: {}, people: {} };
+  private rulesKey: string | null = null;
+  /** The rules changed and the pages are not told yet: kept until the publish goes through. */
+  private accessPending = false;
+  /** What the rules read in the last snapshot told about. */
+  private scopeKey: string | null = null;
+  /** Per access key: the snapshot as it scopes it, and the shared models built from that. */
+  private scoped = new Map<string, { snap: Snapshot; v: Visibility; models: Map<SharedWidgetId, WidgetModel> }>();
 
   constructor(private o: WidgetServiceOptions) {}
 
@@ -77,7 +116,9 @@ export class WidgetService {
     this.repoId ??= await findRepoId(this.o.db, this.o.config.repo.owner, this.o.config.repo.name);
     const snap = await loadSnapshot(this.o.db, this.repoId, this.o.config);
     snap.planners = this.o.config.planners ?? [];
+    if (await this.loadRules()) this.accessPending = true;
     this.snapshot = snap;
+    this.scoped.clear();
     for (const id of SHARED_WIDGETS) {
       const model = buildShared(id, snap);
       const key = content(model);
@@ -110,6 +151,22 @@ export class WidgetService {
       this.perUserKeys.set(id, key);
       await this.o.bus.publish(`widget:${id}`, snap.computedAt);
     }
+    // After the models: a page sent its widgets again gets the new ones.
+    const scopeKey = JSON.stringify([
+      snap.prs.map((p) => [p.number, p.author, p.labels, p.closesIssues, p.reviewing]),
+      snap.issues,
+      snap.board,
+      snap.reviewsPosted,
+      snap.linkedIssues,
+      snap.crashes,
+    ]);
+    if (this.accessPending) {
+      await this.o.bus.publish(ACCESS_CHANNEL, snap.computedAt);
+      this.accessPending = false;
+    } else if (this.scopeKey !== null && scopeKey !== this.scopeKey) {
+      await this.o.bus.publish(SCOPE_CHANNEL, snap.computedAt);
+    }
+    this.scopeKey = scopeKey;
     try {
       await this.o.onSnapshot?.(snap);
     } catch (err) {
@@ -122,19 +179,77 @@ export class WidgetService {
     return this.snapshot as Snapshot;
   }
 
-  async get(id: WidgetId, login: string): Promise<WidgetModel> {
-    const snap = await this.ready();
-    if ((PER_USER_WIDGETS as readonly string[]).includes(id)) return buildPerUser(id as PerUserWidgetId, login, snap);
-    return this.shared.get(id as SharedWidgetId)?.model ?? buildShared(id as SharedWidgetId, snap);
+  /** Reads the rules again; true when they changed since the last read. */
+  private async loadRules(): Promise<boolean> {
+    const rules = await loadAccessRules(this.o.db);
+    const key = JSON.stringify(rules);
+    const changed = this.rulesKey !== null && key !== this.rulesKey;
+    this.rules = rules;
+    this.rulesKey = key;
+    return changed;
   }
 
-  /** The latest snapshot, for reads that rank it another way (the Priorities preview). */
+  /**
+   * A planner changed the rules: this process follows them at once, and the
+   * next recompute tells every page (and the other processes).
+   */
+  async applyRules(): Promise<void> {
+    await this.loadRules();
+    this.scoped.clear();
+    this.accessPending = true;
+    this.schedule();
+  }
+
+  /** Another process saw the rules change: read them again, and build the scoped models anew. */
+  async reloadAccess(): Promise<void> {
+    await this.loadRules();
+    this.scoped.clear();
+  }
+
+  /** What `viewer` sees: hub.config.yaml `planners`, their own rule or their roles'. */
+  async accessFor(viewer: Viewer): Promise<Access> {
+    await this.ready();
+    return resolveAccess(viewer.login, viewer.roles, this.rules, this.o.config.planners ?? []);
+  }
+
+  /** The latest snapshot as `viewer`'s access scopes it, and the rule to check other reads with. */
+  async view(viewer: Viewer): Promise<{ snap: Snapshot; v: Visibility; key: string }> {
+    const snap = await this.ready();
+    const access = await this.accessFor(viewer);
+    const key = accessKey(access);
+    let s = this.scoped.get(key);
+    if (!s) {
+      const v = visibilityFor(access, snap);
+      s = { snap: scopeSnapshot(snap, v), v, models: new Map() };
+      this.scoped.set(key, s);
+    }
+    return { snap: s.snap, v: s.v, key };
+  }
+
+  async get(id: WidgetId, viewer: Viewer): Promise<WidgetModel> {
+    const { snap, key } = await this.view(viewer);
+    if ((PER_USER_WIDGETS as readonly string[]).includes(id))
+      return buildPerUser(id as PerUserWidgetId, viewer.login, snap);
+    const shared = id as SharedWidgetId;
+    if (await this.seesAll(viewer)) return this.shared.get(shared)?.model ?? buildShared(shared, await this.ready());
+    const models = this.scoped.get(key)?.models;
+    const built = models?.get(shared) ?? buildShared(shared, snap);
+    models?.set(shared, built);
+    return built;
+  }
+
+  /** Whether `viewer` gets the shared models as published, or their own. */
+  async seesAll(viewer: Viewer): Promise<boolean> {
+    return seesAllShared(await this.accessFor(viewer));
+  }
+
+  /** The latest snapshot, whole: for what is not sent to anyone as is (the notifications' tests, the People list). */
   async current(): Promise<Snapshot> {
     return this.ready();
   }
 
-  async prs(): Promise<{ computedAt: string; items: PrView[] }> {
-    const snap = await this.ready();
+  async prs(viewer: Viewer): Promise<{ computedAt: string; items: PrView[] }> {
+    const { snap } = await this.view(viewer);
     return { computedAt: snap.computedAt, items: allPrs(snap) };
   }
 

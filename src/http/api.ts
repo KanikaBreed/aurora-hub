@@ -6,16 +6,23 @@
 //   client → {"type":"subscribe","widgets":["decisions","me",...]}
 //   server → {"type":"widget","id":"decisions","data":<model>}, at once for
 //            each subscribed widget, then whenever its model changes.
+//   server → {"type":"access"} when what the user sees changed (the rules,
+//            or their roles): the page reads /api/me again.
+//
+// Every model is the user's as their access scopes it (src/access/): a
+// shared model is sent as published only to those who see everything.
 
 import type { WebSocket } from '@fastify/websocket';
 import websocket from '@fastify/websocket';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { sameRoles } from '../auth/sessions.js';
 import type { Db } from '../db/client.js';
 import type { Bus } from '../redis.js';
 import { PER_USER_WIDGETS, WIDGETS, type WidgetId } from '../widgets/model.js';
-import type { WidgetService } from '../widgets/service.js';
+import { ACCESS_CHANNEL, content, SCOPE_CHANNEL, type Viewer, type WidgetService } from '../widgets/service.js';
 import { findRepoId } from '../widgets/snapshot.js';
 import { prDetail } from './pr-detail.js';
+import { viewerOf } from './viewer.js';
 
 export interface ApiOptions {
   db: Db;
@@ -38,8 +45,11 @@ const isWidget = (id: unknown): id is WidgetId => typeof id === 'string' && (WID
 
 interface Client {
   socket: WebSocket;
-  login: string;
+  /** Their roles follow the session's recheck. */
+  viewer: Viewer;
   subs: Set<WidgetId>;
+  /** What each widget last sent them held (without its time): a model built again the same is not sent. */
+  sent: Map<WidgetId, string>;
 }
 
 export async function registerApi(app: FastifyInstance, o: ApiOptions) {
@@ -47,25 +57,27 @@ export async function registerApi(app: FastifyInstance, o: ApiOptions) {
     reply.header('cache-control', 'no-store');
   };
   const guarded = { preHandler: [app.requireUser, noStore] };
-  const login = (req: FastifyRequest) => (req.user as { login: string }).login;
+  const viewer = viewerOf;
 
   app.get('/api/widgets/:id', guarded, async (req, reply) => {
     const { id } = req.params as { id: string };
     if (!isWidget(id)) return reply.code(404).send({ error: `no widget ${id}`, widgets: WIDGETS });
-    return o.widgets.get(id, login(req));
+    return o.widgets.get(id, viewer(req));
   });
-  app.get('/api/prs', guarded, async () => o.widgets.prs());
+  app.get('/api/prs', guarded, async (req) => o.widgets.prs(viewer(req)));
   // One PR in full, for the side panel and the PR page; merged and closed ones too.
   app.get('/api/prs/:number', guarded, async (req, reply) => {
     const number = Number((req.params as { number: string }).number);
     if (!Number.isSafeInteger(number) || number < 1) return reply.code(400).send({ error: 'not a PR number' });
-    const view = (await o.widgets.prs()).items.find((p) => p.number === number) ?? null;
+    const { v } = await o.widgets.view(viewer(req));
+    const view = (await o.widgets.prs(viewer(req))).items.find((p) => p.number === number) ?? null;
     const repoId = await findRepoId(o.db, o.repo.owner, o.repo.name);
-    const detail = repoId != null ? await prDetail(o.db, repoId, number, view, o.bots) : null;
+    const detail = repoId != null ? await prDetail(o.db, repoId, number, view, o.bots, v) : null;
+    // Not theirs to see: as if there were no such PR.
     if (!detail) return reply.code(404).send({ error: `no PR #${number}` });
     return detail;
   });
-  app.get('/api/me/queue', guarded, async (req) => o.widgets.get('me', login(req)));
+  app.get('/api/me/queue', guarded, async (req) => o.widgets.get('me', viewer(req)));
 
   // Live push.
   await app.register(websocket, { options: { maxPayload: 4096 } });
@@ -73,22 +85,72 @@ export async function registerApi(app: FastifyInstance, o: ApiOptions) {
   const send = (c: Client, id: WidgetId, data: string) => {
     if (c.socket.readyState === c.socket.OPEN) c.socket.send(`{"type":"widget","id":"${id}","data":${data}}`);
   };
-  const sendModel = async (c: Client, id: WidgetId) => {
+  /**
+   * `onlyIfChanged`: for a resend nothing published asked for (the rules or
+   * what they read changed); a published change is always sent, its time
+   * with it (the Board asks for its list again on it).
+   */
+  const sendModel = async (c: Client, id: WidgetId, onlyIfChanged = false) => {
     try {
-      send(c, id, JSON.stringify(await o.widgets.get(id, c.login)));
+      const model = await o.widgets.get(id, c.viewer);
+      const key = content(model);
+      if (onlyIfChanged && c.sent.get(id) === key) return;
+      c.sent.set(id, key);
+      send(c, id, JSON.stringify(model));
     } catch (err) {
       app.log.warn({ err, id }, 'widget push failed');
     }
   };
+  /** Their access changed (the rules, or their roles): the page is told, and sent every widget it follows again. */
+  const accessChanged = (c: Client) => {
+    if (c.socket.readyState === c.socket.OPEN) c.socket.send('{"type":"access"}');
+    for (const id of c.subs) void sendModel(c, id, true);
+  };
 
   await o.bus.subscribe((channel, message) => {
+    if (channel === ACCESS_CHANNEL) {
+      void o.widgets
+        .reloadAccess()
+        .then(() => {
+          for (const c of clients) accessChanged(c);
+        })
+        .catch((err) => app.log.warn({ err }, 'access reload failed'));
+      return;
+    }
+    if (channel === SCOPE_CHANNEL) {
+      // What the rules read changed: the shared models may not have, theirs may.
+      for (const c of clients)
+        void o.widgets.seesAll(c.viewer).then(
+          (all) => {
+            // Theirs only: the per-user widgets of those who see everything have their own keys.
+            for (const id of c.subs) {
+              const perUser = (PER_USER_WIDGETS as readonly string[]).includes(id);
+              if (!all || perUser) void sendModel(c, id, true);
+            }
+          },
+          (err) => app.log.warn({ err }, 'widget push failed'),
+        );
+      return;
+    }
     const id = channel.slice('widget:'.length);
     if (!isWidget(id)) return;
     for (const c of clients) {
       if (!c.subs.has(id)) continue;
-      // Shared models arrive whole; per-user ones are rebuilt for each user.
-      if ((PER_USER_WIDGETS as readonly string[]).includes(id)) void sendModel(c, id);
-      else send(c, id, message);
+      // Shared models arrive whole, for those who see everything; per-user
+      // ones, and everyone else's, are built for each.
+      if ((PER_USER_WIDGETS as readonly string[]).includes(id)) {
+        void sendModel(c, id);
+        continue;
+      }
+      void o.widgets.seesAll(c.viewer).then(
+        (all) => {
+          if (!all) return sendModel(c, id);
+          // Not compared: the next model of theirs, if their access narrows, is always sent.
+          c.sent.delete(id);
+          send(c, id, message);
+        },
+        (err) => app.log.warn({ err, id }, 'widget push failed'),
+      );
     }
   });
 
@@ -99,7 +161,7 @@ export async function registerApi(app: FastifyInstance, o: ApiOptions) {
   };
 
   app.get('/api/ws', { websocket: true, preHandler: [sameOrigin, app.requireSession] }, (socket, req) => {
-    const c: Client = { socket, login: login(req), subs: new Set() };
+    const c: Client = { socket, viewer: viewer(req), subs: new Set(), sent: new Map() };
     const asked = new Set<WidgetId>();
     clients.add(c);
     let alive = true;
@@ -122,12 +184,17 @@ export async function registerApi(app: FastifyInstance, o: ApiOptions) {
       if (checking) return;
       checking = true;
       try {
-        if (!(await app.sessionHolds(req))) {
+        const user = await app.sessionHolds(req);
+        if (!user) {
           // Stopped now: a client that never answers the close keeps the
           // socket closing for up to 30 s, with nothing left to check.
           clearInterval(recheck);
           clearInterval(ping);
           socket.close(SIGNED_OUT, 'session ended');
+        } else if (!sameRoles(user.roles, c.viewer.roles)) {
+          // Moved to another team: what its role shows, from now on.
+          c.viewer = { login: user.login, roles: user.roles };
+          accessChanged(c);
         }
         failing = false;
       } catch (err) {
@@ -152,9 +219,10 @@ export async function registerApi(app: FastifyInstance, o: ApiOptions) {
         asked.add(id);
         // Subscribed once its current model is sent: a first recompute
         // publishing meanwhile doesn't send the same model twice.
-        void o.widgets.get(id, c.login).then(
+        void o.widgets.get(id, c.viewer).then(
           (model) => {
             c.subs.add(id);
+            c.sent.set(id, content(model));
             send(c, id, JSON.stringify(model));
           },
           (err) => app.log.warn({ err, id }, 'widget push failed'),

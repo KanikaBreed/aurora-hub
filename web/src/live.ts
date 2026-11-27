@@ -59,6 +59,13 @@ let pagesTimer: ReturnType<typeof setTimeout> | undefined;
 function receive(client: QueryClient, raw: unknown) {
   try {
     const msg = JSON.parse(String(raw)) as { type?: string; id?: string; data?: unknown };
+    // What they see changed: the views and cards it hides, and the pages, follow.
+    if (msg.type === 'access') {
+      // Everything read over HTTP (/api/me, the pages, a PR's panel, the
+      // board, search…); the widgets come again over the socket.
+      void client.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'widget' });
+      return;
+    }
     if (msg.type === 'widget' && msg.id) {
       client.setQueryData(['widget', msg.id], msg.data);
       // The person, epic and milestone pages read the same snapshot: a change

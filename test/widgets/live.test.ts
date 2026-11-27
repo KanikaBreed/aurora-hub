@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { setAccessRule } from '../../src/access/store.js';
 import { SESSION_COOKIE } from '../../src/auth/routes.js';
 import { createSession } from '../../src/auth/sessions.js';
 import type { Db } from '../../src/db/client.js';
@@ -15,6 +16,7 @@ import { SIGNED_OUT } from '../../src/http/api.js';
 import { buildServer } from '../../src/http/server.js';
 import { localBus } from '../../src/redis.js';
 import { recomputePrStates } from '../../src/state/pr-state-store.js';
+import { storeIssueNode } from '../../src/sync/repo-store.js';
 import { storePrNode, upsertRepoInfo } from '../../src/sync/store.js';
 import { sign } from '../../src/webhooks/signature.js';
 import type { WidgetModel } from '../../src/widgets/model.js';
@@ -40,12 +42,15 @@ let token: string;
 /** What the team membership check answers; `down` throws, as when GitHub doesn't answer. */
 let membership: 'active' | 'none' | 'down';
 let membershipCalls: number;
+/** The roles of the teams GitHub says they are on. */
+let memberRoles: string[];
 /** How far the sign-in checks' clock runs ahead of the real one. */
 let ahead: number;
 
 beforeEach(async () => {
   membership = 'active';
   membershipCalls = 0;
+  memberRoles = ['dev'];
   ahead = 0;
   ({ db, close } = await testDb());
   await upsertRepoInfo(db, REPO);
@@ -66,7 +71,7 @@ beforeEach(async () => {
     auth: {
       publicUrl: PUBLIC,
       org: 'Aurora-Viewer',
-      team: 'Devs',
+      teams: ['Devs'],
       sessionSecret: 'a-session-secret-of-at-least-32-characters',
       oauth: {
         authorizeUrl: () => '',
@@ -75,14 +80,14 @@ beforeEach(async () => {
       isMember: async () => {
         membershipCalls++;
         if (membership === 'down') throw new Error('GitHub did not answer');
-        return membership;
+        return membership === 'active' ? { state: 'active', roles: memberRoles } : { state: membership };
       },
       now: () => new Date(Date.now() + ahead),
     },
     sessionCheckMs: 20,
   });
   await app.ready();
-  token = await createSession(db, { id: 1, login: 'alice', name: null, avatarUrl: null }, new Date());
+  token = await createSession(db, { id: 1, login: 'alice', name: null, avatarUrl: null }, new Date(), ['dev']);
 });
 afterEach(async () => {
   widgets.stop();
@@ -118,8 +123,8 @@ describe('read API', () => {
 });
 
 /** Collects the websocket's widget messages, by widget id. */
-async function openSocket(origin = PUBLIC) {
-  const ws = await app.injectWS('/api/ws', { headers: { origin, cookie: cookie() } });
+async function openSocket(origin = PUBLIC, withCookie = cookie()) {
+  const ws = await app.injectWS('/api/ws', { headers: { origin, cookie: withCookie } });
   const seen: { id: string; data: WidgetModel; at: number }[] = [];
   ws.on('message', (raw: Buffer) => {
     const m = JSON.parse(String(raw));
@@ -255,5 +260,94 @@ describe('websocket', () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(seen).toEqual([]);
     ws.terminate();
+  });
+
+  describe('follows what each person sees', () => {
+    const waitingOf = (seen: { id: string; data: WidgetModel }[]) => {
+      const w = seen.filter((s) => s.id === 'waiting').at(-1)?.data;
+      return w?.id === 'waiting' ? w.items.map((p) => p.number) : undefined;
+    };
+
+    it('sends their own models, and new ones once a planner changes the rules', async () => {
+      const carol = await createSession(db, { id: 3, login: 'carol', name: null, avatarUrl: null }, new Date(), ['qa']);
+      const dev = await openSocket();
+      const qa = await openSocket(PUBLIC, `${SESSION_COOKIE}=${carol}`);
+      for (const s of [dev, qa]) s.ws.send(JSON.stringify({ type: 'subscribe', widgets: ['waiting'] }));
+      // A role without a rule: only her own PRs, and #43 is bob's.
+      expect(await until(() => waitingOf(qa.seen))).toEqual([]);
+      expect(await until(() => waitingOf(dev.seen))).toEqual([43]);
+      dev.seen.length = 0;
+
+      const all = { level: 'all' as const, labels: [] };
+      await setAccessRule(db, { role: 'qa' }, { prs: all, issues: all, qa: 'mine' }, 'pm');
+      widgets.schedule();
+      expect(await until(() => (waitingOf(qa.seen)?.length ? waitingOf(qa.seen) : undefined))).toEqual([43]);
+      // The rules changed, not what the devs see: nothing new is sent them.
+      expect(waitingOf(dev.seen)).toBeUndefined();
+      dev.ws.terminate();
+      qa.ws.terminate();
+    });
+
+    it('sends them their cards again when what their rule reads changes, the shared ones unchanged', async () => {
+      const issue10 = (labels: string[], updatedAt: string) => ({
+        id: 'I_10',
+        number: 10,
+        title: 'Issue 10',
+        url: 'https://github.com/x/issues/10',
+        state: 'OPEN' as const,
+        stateReason: null,
+        createdAt: '2026-11-01T00:00:00Z',
+        updatedAt,
+        closedAt: null,
+        author: { login: 'someone', __typename: 'User' },
+        assignees: { nodes: [] },
+        labels: { nodes: labels.map((name) => ({ name })) },
+        milestone: null,
+        issueType: null,
+        parent: null,
+        subIssuesSummary: { total: 0, completed: 0 },
+        issueFieldValues: { nodes: [] },
+        projectItems: { nodes: [] },
+      });
+      const at = '2026-11-20T09:00:00Z';
+      await db.transaction((tx) =>
+        storePrNode(
+          tx,
+          REPO.id,
+          {
+            ...pr(43, { rollup: 'FAILURE' }),
+            author: { login: 'bob' },
+            closingIssuesReferences: { nodes: [{ number: 10 }] },
+          },
+          at,
+        ),
+      );
+      await recomputePrStates(db, REPO.id, HIDDEN);
+      await storeIssueNode(db, REPO.id, issue10(['mac'], '2026-11-20T00:00:00Z'), 'Aurora Team Planning');
+      const mac = { level: 'none' as const, labels: ['mac'] };
+      await setAccessRule(db, { role: 'qa' }, { prs: mac, issues: mac, qa: 'none' }, 'pm');
+      await widgets.refresh();
+      const carol = await createSession(db, { id: 3, login: 'carol', name: null, avatarUrl: null }, new Date(), ['qa']);
+      const qa = await openSocket(PUBLIC, `${SESSION_COOKIE}=${carol}`);
+      qa.ws.send(JSON.stringify({ type: 'subscribe', widgets: ['waiting'] }));
+      // #43 closes #10, labelled mac.
+      expect(await until(() => waitingOf(qa.seen))).toEqual([43]);
+
+      await storeIssueNode(db, REPO.id, issue10([], '2026-11-21T00:00:00Z'), 'Aurora Team Planning');
+      widgets.schedule();
+      expect(await until(() => (waitingOf(qa.seen)?.length === 0 ? [] : undefined))).toEqual([]);
+      qa.ws.terminate();
+    });
+
+    it('follows a move to another team at the recheck', async () => {
+      const { ws, seen } = await openSocket();
+      ws.send(JSON.stringify({ type: 'subscribe', widgets: ['waiting'] }));
+      expect(await until(() => waitingOf(seen))).toEqual([43]);
+      memberRoles = ['qa'];
+      await db.update(sessions).set({ checkedAt: new Date(Date.now() - 2 * 3_600_000).toISOString() });
+      expect(await until(() => (waitingOf(seen)?.length === 0 ? [] : undefined))).toEqual([]);
+      expect((await get('/api/me')).json()).toMatchObject({ roles: ['qa'] });
+      ws.terminate();
+    });
   });
 });

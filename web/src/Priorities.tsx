@@ -1,8 +1,8 @@
-// Priorities: how My queue is ordered, and the profiles that steer it.
+// Priorities: how My queue and Today are ordered, and the profiles that steer it.
 // Everyone sees the order's rule, the team focus, their profile, the shared
 // profiles and the history; the planners (hub.config.yaml `planners`) set
 // them: shared profiles, the team focus, and each person's profile or own
-// labels, under People. Opened from the top bar or My queue's focus line.
+// labels, under People. Opened from the top bar, or My queue's or Today's focus line.
 
 import {
   IconArrowDown,
@@ -29,10 +29,10 @@ export function openPriorities() {
 
 const PRIORITY_TONE: Record<string, string> = { Urgent: 'danger', High: 'amber', Medium: 'teal', Low: 'muted' };
 
-/** What placed an item in the queue: its board Priority, the profile label it matched, how long it has waited. */
-export function Why({ why }: { why: RankWhy }) {
+/** The board Priority and the profile label that placed an item, as tags. */
+export function RankTags({ why }: { why: Pick<RankWhy, 'priority' | 'label'> }) {
   return (
-    <div className="why">
+    <>
       {why.priority ? (
         <span className={`tag tone-${PRIORITY_TONE[why.priority] ?? 'muted'}`} title="Board Priority">
           {why.priority}
@@ -43,6 +43,15 @@ export function Why({ why }: { why: RankWhy }) {
           {why.label}
         </span>
       ) : null}
+    </>
+  );
+}
+
+/** What placed an item in the queue: its board Priority, the profile label it matched, how long it has waited. */
+export function Why({ why }: { why: RankWhy }) {
+  return (
+    <div className="why">
+      <RankTags why={why} />
       <span className="muted">
         waiting <Ago at={why.since} />
       </span>
@@ -194,10 +203,10 @@ function Body() {
   return (
     <div className="setting priorities">
       <p className="hint">
-        My queue's <b>Next to review</b> and <b>assigned issues</b> follow three keys, in this order: the board's{' '}
-        <b>Priority</b> (a PR takes the best one of the issues it closes), then the <b>labels</b> of your profile and of
-        the team focus (yours first, each in its order), then <b>how long it has waited</b>. Each row says what placed
-        it.
+        My queue's <b>Next to review</b> and <b>assigned issues</b>, and each group of <b>Today</b>, follow three keys,
+        in this order: the board's <b>Priority</b> (a PR takes the best one of the issues it closes), then the{' '}
+        <b>labels</b> of your profile and of the team focus (yours first, each in its order), then{' '}
+        <b>how long it has waited</b>. Each row says what placed it.
       </p>
       {failed ? <p className="hint tone-danger">{failed.message}</p> : null}
 

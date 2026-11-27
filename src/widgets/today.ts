@@ -1,6 +1,6 @@
 // Today (/today, widget `today`, built for each signed-in person): only what
-// needs them now, the most pressing first. Where the dashboard shows the whole
-// team's work, this answers "what should I do next?":
+// needs them now, in the order the planners steer the work. Where the
+// dashboard shows the whole team's work, this answers "what should I do next?":
 //
 // 1. Waiting on you: a Claude session of yours blocked on you; your PRs whose
 //    next move is yours (red CI, changes asked, a conflict to rebase).
@@ -8,13 +8,28 @@
 //    (My queue's suggestion).
 // 3. As a maintainer (planners only): decisions after a review, PRs ready to
 //    merge, outside contributors' runs to approve, a blocked or stuck queue.
-// 4. Your issues: urgent ones not started, and In progress ones gone quiet.
+// 4. Your issues: the ones assigned to you in Triage, Todo or In progress,
+//    urgent ones not started and quiet ones flagged.
 //
-// Each item says why it is there and since when; each group, the longest
-// waiting first.
+// Each group follows My queue's order (src/domain/priorities.ts): the board
+// Priority, then the labels of your profile and the team focus, then the
+// longest waiting, by the time the item shows; sessions come first, and what
+// to review next keeps My queue's own order. Each item says why it is there,
+// since when, and what placed it.
 
+import { compareRanked, type RankInput, type RankWhy, rank } from '../domain/priorities.js';
 import { isEpic } from './epics.js';
-import { nextToReview, type PrView, prView, type Snapshot, type SnapshotPr } from './model.js';
+import {
+  focusView,
+  nextToReview,
+  type PrView,
+  prRankInputOf,
+  prView,
+  type QueueFocus,
+  queueLabels,
+  type Snapshot,
+  type SnapshotPr,
+} from './model.js';
 import { type BuildsModel, buildBuilds } from './phase2.js';
 import { type Age, ageOf, placeOf } from './ship.js';
 import { OFFLINE_MS, waitingSessions } from './work.js';
@@ -27,8 +42,11 @@ export interface TodayItem {
   why: string;
   since: string | null;
   age: Age;
+  /** What placed it, as My queue shows it (no time: `since` gives it); null for a session. */
+  rank: Pick<RankWhy, 'priority' | 'label'> | null;
   pr: PrView | null;
-  issue: { number: number; title: string; url: string } | null;
+  /** Its board column, and the open PRs that close it. */
+  issue: { number: number; title: string; url: string; status: string | null; prs: number[] } | null;
   /** A Claude session waiting for its human. */
   session: { machine: string; task: string | null } | null;
 }
@@ -43,6 +61,8 @@ export interface TodayModel {
   login: string;
   /** A planner: the maintainer's group is theirs too. */
   planner: boolean;
+  /** The profiles ordering the groups, as My queue names them. */
+  focus: QueueFocus;
   /** main's CI when it is red: everyone's business. */
   mainRed: NonNullable<BuildsModel['main']>['ci'] | null;
   groups: TodayGroup[];
@@ -50,6 +70,8 @@ export interface TodayModel {
   count: number;
 }
 
+/** The board columns whose issues are work for their assignees. */
+const WORK_STATUSES = ['Triage', 'Todo', 'In progress'];
 /** Hours before an urgent issue not started is slow, and stuck. */
 const URGENT_LIMITS = { slow: 2 * 24, stuck: 5 * 24 };
 /** A waiting session is stuck after an hour: an agent idles until its human answers. */
@@ -60,21 +82,42 @@ const byOldest = (a: TodayItem, b: TodayItem) =>
   (a.since ? Date.parse(a.since) : Number.POSITIVE_INFINITY) -
     (b.since ? Date.parse(b.since) : Number.POSITIVE_INFINITY) || a.key.localeCompare(b.key);
 
-function prItem(p: SnapshotPr, now: Date, why?: string): TodayItem {
+/** After any real time: an item with none waits least. */
+const NO_TIME = '9999-12-31T23:59:59.999Z';
+
+/** An item with the rank it sorts by: My queue's keys, then the time it shows. */
+type RankedItem = TodayItem & { order: ReturnType<typeof rank> };
+
+function prItem(p: SnapshotPr, now: Date, ranking: Ranking, why?: string): RankedItem {
   const place = placeOf(p, now);
+  const order = rank({ ...ranking.input(p), since: place.since ?? NO_TIME }, ranking.labels);
   return {
     key: `pr-${p.number}`,
     why: why ?? place.why,
     since: place.since,
     age: place.age,
+    rank: { priority: order.why.priority, label: order.why.label },
+    order,
     pr: prView(p),
     issue: null,
     session: null,
   };
 }
 
+interface Ranking {
+  labels: string[];
+  input: (p: SnapshotPr) => RankInput;
+}
+
+const byRank = (a: RankedItem, b: RankedItem) =>
+  compareRanked(a.order, b.order) || a.key.localeCompare(b.key, 'en', { numeric: true });
+/** Drops the sort key: the page doesn't read it. */
+const bare = ({ order: _, ...i }: RankedItem): TodayItem => i;
+
 export function buildToday(login: string, snap: Snapshot): TodayModel {
   const now = new Date(snap.computedAt);
+  const l = login.toLowerCase();
+  const ranking: Ranking = { labels: queueLabels(l, snap), input: prRankInputOf(snap) };
   const prs = snap.prs.filter((p) => !p.isBot && !p.state.hidden);
   const mine = prs.filter((p) => same(p.author, login));
   const planner = (snap.planners ?? []).some((p) => same(p, login));
@@ -87,6 +130,7 @@ export function buildToday(login: string, snap: Snapshot): TodayModel {
       why: w.task ? `a Claude session in ${w.task} waits for you` : 'a Claude session waits for you',
       since: w.since,
       age: ageOf('waiting', w.since, now, SESSION_LIMITS),
+      rank: null,
       pr: null,
       issue: null,
       session: { machine: w.machine, task: w.task },
@@ -94,56 +138,75 @@ export function buildToday(login: string, snap: Snapshot): TodayModel {
   // A draft is still being written: nothing presses, a conflict included.
   const yourMove = mine
     .filter((p) => !p.isDraft && (p.state.waiting || p.mergeable === 'CONFLICTING'))
-    .map((p) => prItem(p, now, p.state.waiting ? undefined : 'needs rebase'));
+    .map((p) => prItem(p, now, ranking, p.state.waiting ? undefined : 'needs rebase'));
 
   // Reviews: yours in progress, then the next ones.
   const reviewing = prs
     .filter((p) => (p.reviewing ?? []).some((r) => same(r, login)))
-    .map((p) => prItem(p, now, 'you are reviewing it'));
+    .map((p) => prItem(p, now, ranking, 'you are reviewing it'));
   // In My queue's order: its rank, not the time waiting.
-  const next = nextToReview(login.toLowerCase(), snap).map(({ item }) => prItem(item, now, 'next for you to review'));
+  const next = nextToReview(l, snap, ranking.labels).map(({ item }) =>
+    prItem(item, now, ranking, 'next for you to review'),
+  );
 
   // As a maintainer.
-  const maintain: TodayItem[] = [];
+  const maintain: RankedItem[] = [];
   if (planner)
     for (const p of prs) {
       const place = placeOf(p, now);
-      if (p.awaitingApproval.length) maintain.push(prItem(p, now, 'runs to approve'));
-      else if (place.lane === 'decision') maintain.push(prItem(p, now, `decide: ${place.why}`));
-      else if (place.lane === 'ready' && p.mergeable !== 'CONFLICTING') maintain.push(prItem(p, now, 'ready to merge'));
+      if (p.awaitingApproval.length) maintain.push(prItem(p, now, ranking, 'runs to approve'));
+      else if (place.lane === 'decision') maintain.push(prItem(p, now, ranking, `decide: ${place.why}`));
+      else if (place.lane === 'ready' && p.mergeable !== 'CONFLICTING')
+        maintain.push(prItem(p, now, ranking, 'ready to merge'));
       else if (place.lane === 'queue' && (p.state.queue.state === 'Blocked' || place.age === 'stuck'))
         maintain.push(
-          prItem(p, now, p.state.queue.state === 'Blocked' ? 'blocked in the merge queue' : 'stuck in the merge queue'),
+          prItem(
+            p,
+            now,
+            ranking,
+            p.state.queue.state === 'Blocked' ? 'blocked in the merge queue' : 'stuck in the merge queue',
+          ),
         );
     }
 
-  // Your issues: urgent and not started, or In progress and gone quiet.
-  const priority = new Map(snap.issues.map((i) => [i.number, i.priority ?? null]));
-  const withPr = new Set(snap.prs.filter((p) => !p.isBot).flatMap((p) => p.closesIssues));
-  const issues: TodayItem[] = [];
-  for (const i of snap.board) {
-    if (!i.assignees.some((a) => same(a, login)) || isEpic(i)) continue;
-    const urgent = priority.get(i.number) === 'Urgent' && ['Triage', 'Todo'].includes(i.boardStatus ?? '');
-    const since = i.updatedAt ?? i.createdAt;
+  // Your issues: all your work on the board, in My queue's keys; urgent
+  // ones not started and In progress ones gone quiet are flagged, and wait
+  // from their last update rather than from when they were opened.
+  const onBoard = new Map(snap.board.map((i) => [i.number, i]));
+  const prsOf = new Map<number, number[]>();
+  for (const p of snap.prs)
+    if (!p.isBot) for (const n of p.closesIssues) prsOf.set(n, [...(prsOf.get(n) ?? []), p.number]);
+  for (const prs of prsOf.values()) prs.sort((a, b) => a - b);
+  const issues: RankedItem[] = [];
+  for (const i of snap.issues) {
+    const b = onBoard.get(i.number);
+    const status = b?.boardStatus;
+    if (!b || !status || !WORK_STATUSES.includes(status) || isEpic(b) || !b.assignees.some((a) => same(a, login)))
+      continue;
+    const prs = prsOf.get(i.number) ?? [];
+    const updated = b.updatedAt ?? i.updatedAt;
+    const urgent = i.priority === 'Urgent' && (status === 'Triage' || status === 'Todo');
     const quiet =
-      i.boardStatus === 'In progress' &&
-      !withPr.has(i.number) &&
-      !!since &&
-      now.getTime() - Date.parse(since) >= snap.staleDays * 86_400_000;
-    if (!urgent && !quiet) continue;
+      status === 'In progress' && !prs.length && now.getTime() - Date.parse(updated) >= snap.staleDays * 86_400_000;
+    const since = urgent || quiet ? updated : (i.createdAt ?? i.updatedAt);
+    const order = rank(
+      { priority: i.priority ?? null, priorityRank: i.priorityRank ?? null, labels: i.labels, since },
+      ranking.labels,
+    );
     issues.push({
       key: `issue-${i.number}`,
-      why: urgent ? 'urgent, not started' : `In progress, no PR, quiet for ${snap.staleDays} days`,
+      why: urgent ? 'urgent, not started' : quiet ? `In progress, no PR, quiet for ${snap.staleDays} days` : status,
       since,
       // Quiet ones are past staleDays already: slow from there, stuck at twice that.
-      age: ageOf(
-        'review',
-        since,
-        now,
-        urgent ? URGENT_LIMITS : { slow: snap.staleDays * 24, stuck: snap.staleDays * 48 },
-      ),
+      age: urgent
+        ? ageOf('review', since, now, URGENT_LIMITS)
+        : quiet
+          ? ageOf('review', since, now, { slow: snap.staleDays * 24, stuck: snap.staleDays * 48 })
+          : 'fresh',
+      rank: { priority: order.why.priority, label: order.why.label },
+      order,
       pr: null,
-      issue: { number: i.number, title: i.title, url: i.url },
+      issue: { number: i.number, title: i.title, url: i.url, status, prs },
       session: null,
     });
   }
@@ -152,25 +215,27 @@ export function buildToday(login: string, snap: Snapshot): TodayModel {
   // you are in, a maintainer's work (approving a PR's runs comes before
   // reviewing it), then what to review next.
   const seen = new Set<string>();
-  const once = (items: TodayItem[]) =>
+  const once = <T extends TodayItem>(items: T[]) =>
     items.filter((i) => {
       if (seen.has(i.key)) return false;
       seen.add(i.key);
       return true;
     });
-  const you = once([...sessions.sort(byOldest), ...yourMove.sort(byOldest)]);
-  const inReview = once(reviewing.sort(byOldest));
-  const maintaining = once(maintain.sort(byOldest));
+  const you = once([...sessions.sort(byOldest), ...yourMove.sort(byRank).map(bare)]);
+  const inReview = once(reviewing.sort(byRank)).map(bare);
+  const maintaining = once(maintain.sort(byRank)).map(bare);
   const groups: TodayGroup[] = [
     { id: 'you' as const, label: 'Waiting on you', items: you },
-    { id: 'review' as const, label: 'Reviews', items: [...inReview, ...once(next)] },
+    // The next ones are in My queue's order already.
+    { id: 'review' as const, label: 'Reviews', items: [...inReview, ...once(next).map(bare)] },
     { id: 'maintain' as const, label: 'As a maintainer', items: maintaining },
-    { id: 'issues' as const, label: 'Your issues', items: issues.sort(byOldest) },
+    { id: 'issues' as const, label: 'Your issues', items: issues.sort(byRank).map(bare) },
   ].filter((g) => g.items.length || (g.id === 'maintain' && planner));
   const main = buildBuilds(snap, now).main;
   return {
     login,
     planner,
+    focus: focusView(l, snap),
     mainRed: main?.ci.state === 'Fail' ? main.ci : null,
     groups,
     count: groups.reduce((n, g) => n + g.items.length, 0),

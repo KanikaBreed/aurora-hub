@@ -15,6 +15,13 @@ order (`src/domain/priorities.ts`):
 Each row shows what placed it: its Priority, the label it matched, and how
 long it has waited. A line above Next to review names the profiles in use.
 
+[Today](dashboard.md#today) follows the same order in each of its groups:
+your PRs waiting on you, your reviews, a planner's maintenance work and your
+issues (Triage, Todo and In progress). There the third key is the time an
+item shows: a PR's time in its Ship lane, and an urgent or quiet issue's
+time since its last update. The next reviews keep My queue's order, after
+the reviews you are in.
+
 ## Profiles
 
 A **profile** is a name, what it is for, and labels in order. The

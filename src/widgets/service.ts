@@ -86,7 +86,9 @@ export class WidgetService {
       await this.o.bus.publish(`widget:${id}`, JSON.stringify(model));
     }
     const inputs: Record<PerUserWidgetId, unknown> = {
-      me: [snap.prs, snap.issues, snap.linkedIssues, snap.queue, snap.reviewsPosted],
+      // Without the descriptions: My queue doesn't read them, and an edited
+      // description would rebuild it for every connection.
+      me: [snap.prs.map(({ body: _, ...p }) => p), snap.issues, snap.linkedIssues, snap.queue, snap.reviewsPosted],
       board: snap.board,
       // Ages move with the clock too: at most every 10 minutes when nothing else does.
       today: [

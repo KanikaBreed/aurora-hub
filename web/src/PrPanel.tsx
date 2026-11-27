@@ -1,6 +1,6 @@
 // The PR side panel: any PR row opens it (Ctrl, Cmd or middle click still
-// goes to GitHub). Its checks, the last review's findings, who is reviewing
-// it and what it closes, without leaving the Hub. The PR page (PrPage.tsx)
+// goes to GitHub). Its checks, the last review's findings, what its
+// description misses, who is reviewing it and what it closes, without leaving the Hub. The PR page (PrPage.tsx)
 // shows the same, at its own address.
 
 import {
@@ -248,6 +248,19 @@ export function Detail({ d }: { d: PrDetail }) {
         <p className="empty">No checks reported.</p>
       )}
 
+      {d.description?.problems.length ? (
+        <>
+          <h3>Description ({d.description.problems.length} missing)</h3>
+          <ul className="decisions description">
+            {d.description.problems.map((x) => (
+              <li key={x.part}>
+                <CheckText text={x.text} link={d.description?.templateUrl ?? ''} />
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+
       <h3>Last review</h3>
       {d.review ? (
         <div className="panel-review">
@@ -279,6 +292,37 @@ export function Detail({ d }: { d: PrDetail }) {
         <p className="empty">Not reviewed yet.</p>
       )}
     </div>
+  );
+}
+
+/**
+ * A description check sentence: its `code` and **bold**, and the template's
+ * link. Only that one address becomes a link: the sentences quote the
+ * author's own headings, which may hold links of their own.
+ */
+function CheckText({ text, link }: { text: string; link: string }) {
+  const parts = link ? text.split(`](${link})`) : [text];
+  return (
+    <>
+      {parts.map((part, i) => {
+        const open = i < parts.length - 1 ? part.lastIndexOf('[') : -1;
+        if (open < 0) {
+          // A part before `](link)` without its [ was never a link: put the text back.
+          const rest = i < parts.length - 1 ? `${part}](${link})` : part;
+          // biome-ignore lint/suspicious/noArrayIndexKey: fixed split of one string
+          return <InlineCode key={i} text={rest} />;
+        }
+        return (
+          // biome-ignore lint/suspicious/noArrayIndexKey: fixed split of one string
+          <span key={i}>
+            <InlineCode text={part.slice(0, open)} />
+            <a href={link} target="_blank" rel="noreferrer">
+              {part.slice(open + 1)}
+            </a>
+          </span>
+        );
+      })}
+    </>
   );
 }
 

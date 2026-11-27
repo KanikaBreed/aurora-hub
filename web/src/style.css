@@ -1198,8 +1198,7 @@ fieldset.segmented {
   content: counter(rank) ". ";
   color: var(--muted);
 }
-.label-edit li,
-.people li {
+.label-edit li {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1210,9 +1209,6 @@ fieldset.segmented {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
   text-align: right;
-}
-.people li span {
-  flex: 1;
 }
 .editor-actions {
   display: flex;
@@ -1247,4 +1243,21 @@ fieldset.segmented {
 }
 .preview .hint {
   margin: 10px 0 4px;
+}
+.own-labels {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+/* Scoped: Work in progress also has .person cards, laid out as blocks. */
+.priorities .person {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+}
+.priorities .person span {
+  flex: 1;
 }

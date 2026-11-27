@@ -1,7 +1,8 @@
-// My queue's priorities: the profiles, the team focus and each person's pick.
-// Everyone signed in can read them, pick their own profile and preview an
-// order; only the planners (hub.config.yaml `planners`) change profiles,
-// the team focus or someone else's pick. Nothing here reaches GitHub.
+// My queue's priorities: the profiles, the team focus and each person's
+// profile. Everyone signed in can read them and preview an order; the
+// planners (hub.config.yaml `planners`) set everything else: the shared
+// profiles, the team focus, and each person's profile and own labels.
+// Nothing here reaches GitHub.
 //
 //   GET    /api/priorities                 → profiles, choices, members, history, known labels
 //   POST   /api/priorities/preview {labels} → the order those labels give
@@ -9,7 +10,10 @@
 //   PUT    /api/priorities/profiles/:id {…}                         (planners)
 //   DELETE /api/priorities/profiles/:id                             (planners)
 //   PUT    /api/priorities/team {profileId|null}                   (planners)
-//   PUT    /api/priorities/pick {profileId|null, login?}  (login: planners only)
+//   PUT    /api/priorities/pick {profileId|null, login?}  someone's profile          (planners)
+//   PUT    /api/priorities/mine {labels, login?}  someone's own labels, made their profile (planners)
+//   DELETE /api/priorities/mine?login=                                              (planners)
+// Without `login`, the planner's own.
 
 import { asc } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -20,10 +24,12 @@ import { focusOf, MAX_PREVIEW_LABELS, type QueueProfile } from '../domain/priori
 import {
   cleanProfile,
   createProfile,
+  deleteOwnLabels,
   deleteProfile,
   listProfiles,
   loadQueueChoice,
   recentLog,
+  saveOwnLabels,
   setChoice,
   TEAM,
   updateProfile,
@@ -41,6 +47,8 @@ export interface PrioritiesOptions {
 export type QueueProfileView = QueueProfile & { updatedBy: string; updatedAt: string };
 
 export interface PrioritiesAnswer {
+  /** Who is asking (lower case): their own labels are the profile whose owner this is. */
+  login: string;
   /** The signed-in person is a planner. */
   canEdit: boolean;
   planners: string[];
@@ -72,7 +80,6 @@ export async function registerPriorities(app: FastifyInstance, o: PrioritiesOpti
   const plannerOnly = async (req: FastifyRequest, reply: FastifyReply) => {
     if (!isPlanner(req)) return reply.code(403).send({ error: 'only a planner can change this' });
   };
-  const write = { preHandler: [sameOrigin, app.requireSession, noStore] };
   const plannerWrite = { preHandler: [sameOrigin, app.requireSession, plannerOnly, noStore] };
   const changed = () => o.widgets.schedule();
   const profileId = (v: unknown): number | null | undefined =>
@@ -87,6 +94,7 @@ export async function registerPriorities(app: FastifyInstance, o: PrioritiesOpti
     for (const x of [...snap.issues, ...snap.prs]) for (const l of x.labels) known.add(l);
     const { team, mine } = focusOf(choice, me);
     return {
+      login: me,
       canEdit: isPlanner(req),
       planners: o.planners,
       profiles: await listProfiles(o.db),
@@ -134,28 +142,57 @@ export async function registerPriorities(app: FastifyInstance, o: PrioritiesOpti
     return reply.code(204).send();
   });
 
+  const chose = (r: 'ok' | 'missing' | 'not-allowed', reply: FastifyReply) => {
+    if (r === 'missing') return reply.code(404).send({ error: 'no such profile' });
+    if (r === 'not-allowed') return reply.code(400).send({ error: "that is someone's own labels" });
+    changed();
+    return reply.code(204).send();
+  };
+
   app.put('/api/priorities/team', plannerWrite, async (req, reply) => {
     const id = profileId((req.body as { profileId?: unknown } | undefined)?.profileId);
     if (id === undefined) return reply.code(400).send({ error: 'profileId is a profile id or null' });
-    if (!(await setChoice(o.db, TEAM, id, user(req).login))) return reply.code(404).send({ error: 'no such profile' });
-    changed();
-    return reply.code(204).send();
+    return chose(await setChoice(o.db, TEAM, id, user(req).login), reply);
   });
 
-  app.put('/api/priorities/pick', write, async (req, reply) => {
+  /** Whose profile or own labels a planner's request is about: `login`'s, or the planner's own. */
+  const whoseFor = (req: FastifyRequest, reply: FastifyReply, login: unknown): string | null => {
+    if (login === undefined || login === null) return user(req).login.toLowerCase();
+    if (typeof login !== 'string' || !LOGIN.test(login)) {
+      reply.code(400).send({ error: 'not a GitHub login' });
+      return null;
+    }
+    return login.toLowerCase();
+  };
+
+  app.put('/api/priorities/pick', plannerWrite, async (req, reply) => {
     const body = (req.body ?? {}) as { profileId?: unknown; login?: unknown };
     const id = profileId(body.profileId);
     if (id === undefined) return reply.code(400).send({ error: 'profileId is a profile id or null' });
-    const me = user(req).login.toLowerCase();
-    let whose = me;
-    if (body.login !== undefined && body.login !== null) {
-      if (typeof body.login !== 'string' || !LOGIN.test(body.login))
-        return reply.code(400).send({ error: 'not a GitHub login' });
-      whose = body.login.toLowerCase();
-      if (whose !== me && !isPlanner(req))
-        return reply.code(403).send({ error: "only a planner can set someone else's" });
-    }
-    if (!(await setChoice(o.db, whose, id, user(req).login))) return reply.code(404).send({ error: 'no such profile' });
+    const whose = whoseFor(req, reply, body.login);
+    if (!whose) return reply;
+    return chose(await setChoice(o.db, whose, id, user(req).login), reply);
+  });
+
+  // Someone's own labels, set by a planner; they become that person's profile.
+  app.put('/api/priorities/mine', plannerWrite, async (req, reply) => {
+    const body = (req.body ?? {}) as { labels?: unknown; login?: unknown };
+    const whose = whoseFor(req, reply, body.login);
+    if (!whose) return reply;
+    const p = cleanProfile({ name: 'own', labels: body.labels });
+    if (typeof p === 'string') return reply.code(400).send({ error: p });
+    const id = await saveOwnLabels(o.db, whose, p.labels, user(req).login);
+    if (id === 'taken')
+      return reply.code(409).send({ error: `a shared profile is called "@${whose}": a planner renames it first` });
+    changed();
+    return reply.code(200).send({ id });
+  });
+
+  app.delete('/api/priorities/mine', plannerWrite, async (req, reply) => {
+    const whose = whoseFor(req, reply, (req.query as { login?: unknown }).login);
+    if (!whose) return reply;
+    if (!(await deleteOwnLabels(o.db, whose, user(req).login)))
+      return reply.code(404).send({ error: 'no own labels to remove' });
     changed();
     return reply.code(204).send();
   });

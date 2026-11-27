@@ -35,7 +35,18 @@ test('a planner makes a profile, sets the team focus, and My queue follows it', 
   await dialog.getByLabel('Team focus').selectOption({ label: '1.0 push' });
   await expect(dialog.locator('.history')).toContainText('tester set the team focus to "1.0 push"');
   await expect(dialog.locator('.profiles > li', { hasText: '1.0 push' })).toContainText('team focus');
+
+  // A planner sets each person's own labels under People: they come before the team focus.
+  await dialog.getByRole('button', { name: "Set tester's own labels" }).click();
+  await dialog.getByLabel('Add a label').fill('ui');
+  await dialog.getByRole('button', { name: 'Add', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByLabel("tester's profile").locator('option:checked')).toHaveText('Their own labels');
+  await expect(dialog.locator('.people li', { hasText: 'tester' }).locator('.own-labels')).toContainText('ui');
+  await expect(dialog.locator('.history')).toContainText('tester set their own labels: ui');
+  // Your profile shows them, read-only.
+  await expect(dialog.locator('.own-labels').first()).toContainText('Your own labels:');
   await page.keyboard.press('Escape');
 
-  await expect(me(page).locator('.focus')).toContainText('1.0 push (team)');
+  await expect(me(page).locator('.focus')).toContainText('your own labels, 1.0 push (team)');
 });

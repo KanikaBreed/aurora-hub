@@ -174,7 +174,7 @@ describe('My queue with profiles', () => {
       ],
     );
     const team = buildMe('alice', s) as MeModel;
-    expect(team.focus).toEqual({ team: 'Release', mine: null });
+    expect(team.focus).toEqual({ team: 'Release', mine: null, mineIsOwn: false });
     expect(team.next.map((p) => p.number)).toEqual([3, 2, 1]);
     expect(team.next[0]?.why).toEqual({ priority: 'High', label: null, since: '2026-11-13T00:00:00Z' });
     expect(team.issues.map((i) => i.number)).toEqual([6, 5, 7]);
@@ -187,9 +187,20 @@ describe('My queue with profiles', () => {
     }) as MeModel;
     expect(fromBot.next.map((p) => p.number)).toEqual([8, 1]);
 
+    const own = buildMe('alice', {
+      ...s,
+      queue: {
+        profiles: [...(s.queue?.profiles ?? []), { ...profile(3, '@alice', ['render']), owner: 'alice' }],
+        teamProfileId: 1,
+        picks: { alice: 3 },
+      },
+    }) as MeModel;
+    expect(own.focus).toEqual({ team: 'Release', mine: null, mineIsOwn: true });
+    expect(own.next.map((p) => p.number)).toEqual([3, 4, 2]);
+
     const mine = buildMe('alice', { ...s, queue: { ...(s.queue as Snapshot['queue'] & object), picks: { alice: 2 } } });
     const me = mine as MeModel;
-    expect(me.focus).toEqual({ team: 'Release', mine: 'Render' });
+    expect(me.focus).toEqual({ team: 'Release', mine: 'Render', mineIsOwn: false });
     expect(me.next.map((p) => p.number)).toEqual([3, 4, 2]);
     expect(me.issues.map((i) => i.number)).toEqual([7, 6, 5]);
   });
@@ -245,7 +256,7 @@ describe('the priorities routes', () => {
   const read = (session: string) =>
     app.inject({ url: '/api/priorities', cookies: { [SESSION_COOKIE]: session } }).then((r) => r.json());
 
-  it('let a planner make profiles and set the team focus; a developer picks their own', async () => {
+  it("let only a planner make profiles, set the team focus and set each person's profile", async () => {
     const made = await send('POST', '/api/priorities/profiles', planner, {
       name: '1.0 push',
       description: 'Bugs first',
@@ -266,15 +277,15 @@ describe('the priorities routes', () => {
       400,
     );
 
-    // A developer can't edit profiles, the team focus or someone else's pick…
+    // A developer can't edit profiles, the team focus, or anyone's profile, their own included.
     expect((await send('POST', '/api/priorities/profiles', dev, { name: 'Mine', labels: [] })).statusCode).toBe(403);
     expect((await send('PUT', `/api/priorities/profiles/${id}`, dev, { name: 'x', labels: [] })).statusCode).toBe(403);
     expect((await send('DELETE', `/api/priorities/profiles/${id}`, dev)).statusCode).toBe(403);
     expect((await send('PUT', '/api/priorities/team', dev, { profileId: null })).statusCode).toBe(403);
     expect((await send('PUT', '/api/priorities/pick', dev, { profileId: id, login: 'planner' })).statusCode).toBe(403);
-    // …but picks their own.
-    expect((await send('PUT', '/api/priorities/pick', dev, { profileId: id })).statusCode).toBe(204);
-    // A planner sets someone's.
+    expect((await send('PUT', '/api/priorities/pick', dev, { profileId: id })).statusCode).toBe(403);
+    // A planner sets each person's.
+    expect((await send('PUT', '/api/priorities/pick', planner, { profileId: id, login: 'bob' })).statusCode).toBe(204);
     expect((await send('PUT', '/api/priorities/pick', planner, { profileId: id, login: 'Carol' })).statusCode).toBe(
       204,
     );
@@ -284,7 +295,7 @@ describe('the priorities routes', () => {
     expect(mine.profiles).toMatchObject([{ id, name: '1.0 push', labels: ['bug', 'render'], updatedBy: 'Planner' }]);
     expect(mine.log.map((l: { by: string; text: string }) => `${l.by} ${l.text}`)).toEqual([
       'Planner set carol\'s profile to "1.0 push"',
-      'bob set their own profile to "1.0 push"',
+      'Planner set bob\'s profile to "1.0 push"',
       'Planner deleted the profile "Other"',
       'Planner created the profile "Other"',
       'Planner set the team focus to "1.0 push"',
@@ -296,6 +307,101 @@ describe('the priorities routes', () => {
     // Deleting a profile clears the choices that used it.
     expect((await send('DELETE', `/api/priorities/profiles/${id}`, planner)).statusCode).toBe(204);
     expect(await loadQueueChoice(db)).toEqual({ profiles: [], teamProfileId: null, picks: {} });
+  });
+
+  it("let a planner set each person's own labels, used in that person's queue only", async () => {
+    const shared = (
+      await send('POST', '/api/priorities/profiles', planner, { name: 'Release', labels: ['bug'] })
+    ).json().id as number;
+    // A shared profile can't take the name of someone's own labels.
+    expect((await send('POST', '/api/priorities/profiles', planner, { name: '@bob', labels: [] })).statusCode).toBe(
+      400,
+    );
+    // A developer can't set their own, nor anyone's.
+    expect((await send('PUT', '/api/priorities/mine', dev, { labels: ['avatar'] })).statusCode).toBe(403);
+    expect((await send('PUT', '/api/priorities/mine', dev, { labels: [], login: 'carol' })).statusCode).toBe(403);
+    expect((await send('DELETE', '/api/priorities/mine', dev)).statusCode).toBe(403);
+
+    const set = await send('PUT', '/api/priorities/mine', planner, {
+      labels: ['avatar', 'Bug', 'avatar'],
+      login: 'Bob',
+    });
+    expect(set.statusCode).toBe(200);
+    const own = set.json().id as number;
+    expect(await loadQueueChoice(db)).toMatchObject({ picks: { bob: own } });
+    const seen = await read(dev);
+    expect(seen.myProfileId).toBe(own);
+    expect(seen.profiles.find((p: { id: number }) => p.id === own)).toMatchObject({
+      name: '@bob',
+      owner: 'bob',
+      labels: ['avatar', 'Bug'],
+    });
+    // Saving again changes the same profile.
+    expect((await send('PUT', '/api/priorities/mine', planner, { labels: ['render'], login: 'bob' })).json().id).toBe(
+      own,
+    );
+
+    // Not the team focus, nobody else's profile, not editable or deletable as a shared profile.
+    expect((await send('PUT', '/api/priorities/team', planner, { profileId: own })).statusCode).toBe(400);
+    expect((await send('PUT', '/api/priorities/pick', planner, { profileId: own, login: 'carol' })).statusCode).toBe(
+      400,
+    );
+    expect((await send('PUT', `/api/priorities/profiles/${own}`, planner, { name: 'x', labels: [] })).statusCode).toBe(
+      404,
+    );
+    expect((await send('DELETE', `/api/priorities/profiles/${own}`, planner)).statusCode).toBe(404);
+
+    // A shared profile for bob, his own labels back, then removing them keeps a shared pick…
+    for (const profileId of [shared, own, shared])
+      expect((await send('PUT', '/api/priorities/pick', planner, { profileId, login: 'bob' })).statusCode).toBe(204);
+    expect((await send('DELETE', '/api/priorities/mine?login=bob', planner)).statusCode).toBe(204);
+    expect((await send('DELETE', '/api/priorities/mine?login=bob', planner)).statusCode).toBe(404);
+    expect(await loadQueueChoice(db)).toMatchObject({ picks: { bob: shared } });
+    // …and clears one that was them; a planner's own labels go without `login`.
+    await send('PUT', '/api/priorities/mine', planner, { labels: ['ui'], login: 'carol' });
+    expect((await send('DELETE', '/api/priorities/mine?login=carol', planner)).statusCode).toBe(204);
+    expect((await loadQueueChoice(db)).picks.carol).toBeUndefined();
+    expect((await send('PUT', '/api/priorities/mine', planner, { labels: ['web'] })).statusCode).toBe(200);
+    expect((await loadQueueChoice(db)).picks.planner).toBeDefined();
+
+    expect((await read(planner)).log.map((l: { by: string; text: string }) => `${l.by} ${l.text}`)).toEqual([
+      'Planner set their own labels: web',
+      "Planner removed carol's own labels",
+      "Planner set carol's own labels: ui",
+      "Planner removed bob's own labels",
+      'Planner set bob\'s profile to "Release"',
+      "Planner set bob's profile to bob's own labels",
+      'Planner set bob\'s profile to "Release"',
+      "Planner set bob's own labels: render",
+      "Planner set bob's own labels: avatar, Bug",
+      'Planner created the profile "Release"',
+    ]);
+  });
+
+  it('never touch a shared profile when someone saves their own labels', async () => {
+    // A shared profile called @bob from before own labels existed (the migration renames such names).
+    const { queueProfiles } = await import('../../src/db/schema.js');
+    await db.insert(queueProfiles).values({ name: '@bob', labels: ['keep'], updatedBy: 'Planner' });
+    expect((await send('PUT', '/api/priorities/mine', planner, { labels: ['mine'], login: 'bob' })).statusCode).toBe(
+      409,
+    );
+    expect((await loadQueueChoice(db)).profiles).toMatchObject([{ name: '@bob', labels: ['keep'], owner: null }]);
+    expect((await loadQueueChoice(db)).picks.bob).toBeUndefined();
+    // Own labels need a session from the Hub's page, like every change.
+    const cross = await app.inject({
+      method: 'PUT',
+      url: '/api/priorities/mine',
+      payload: { labels: [] },
+      cookies: { [SESSION_COOKIE]: dev },
+      headers: { origin: 'https://evil.example' },
+    });
+    expect(cross.statusCode).toBe(403);
+    const byToken = await app.inject({
+      method: 'DELETE',
+      url: '/api/priorities/mine',
+      headers: { origin: ORIGIN, authorization: `Bearer ${devToken}` },
+    });
+    expect([401, 403]).toContain(byToken.statusCode);
   });
 
   it('refuse other origins, API tokens for changes, bad input and unknown profiles', async () => {
@@ -314,8 +420,8 @@ describe('the priorities routes', () => {
       headers: { origin: ORIGIN, authorization: `Bearer ${devToken}` },
     });
     expect([401, 403]).toContain(byToken.statusCode);
-    expect((await send('PUT', '/api/priorities/pick', dev, { profileId: 'x' })).statusCode).toBe(400);
-    expect((await send('PUT', '/api/priorities/pick', dev, { profileId: 99 })).statusCode).toBe(404);
+    expect((await send('PUT', '/api/priorities/pick', planner, { profileId: 'x' })).statusCode).toBe(400);
+    expect((await send('PUT', '/api/priorities/pick', planner, { profileId: 99 })).statusCode).toBe(404);
     expect(
       (await send('PUT', '/api/priorities/pick', planner, { profileId: null, login: 'no spaces' })).statusCode,
     ).toBe(400);

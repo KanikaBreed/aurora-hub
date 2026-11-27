@@ -103,22 +103,23 @@ doesn't.
 
 Everything but the calendar feed needs a session or a personal API token.
 
-| Request                                                                      | Returns                                                        | Token  |
-| ---------------------------------------------------------------------------- | -------------------------------------------------------------- | ------ |
-| `GET /api/widgets/:id`                                                       | One widget's model (`me` and `board` are the signed-in user's) | yes    |
-| `GET /api/prs`                                                               | Every open PR, bots left out: panel order, hidden last         | yes    |
-| `GET /api/me/queue`                                                          | The `me` model                                                 | yes    |
-| `GET /api/me`                                                                | Who is signed in                                               | yes    |
-| `GET /api/ws` (websocket)                                                    | Live models, below                                             | no     |
-| `GET /api/tokens`                                                            | Your tokens (name, first characters, created, last used)       | no     |
-| `POST /api/tokens`                                                           | `{"name":"…"}` → a new token, shown this once                  | no     |
-| `DELETE /api/tokens/:id`                                                     | Revokes one of your tokens                                     | no     |
-| `PUT /api/work/report`                                                       | A reporter's tasks for one PC (below)                          | report |
-| `GET /api/priorities`                                                        | Queue profiles, team focus, your pick, people, history         | yes    |
-| `POST /api/priorities/preview`                                               | `{"labels":[…]}` → the order those labels give                 | yes    |
-| `PUT /api/priorities/pick`                                                   | `{"profileId":n\|null}`: your own profile (`login`: planners)  | no     |
-| `POST/PUT/DELETE /api/priorities/profiles[/:id]`, `PUT /api/priorities/team` | Profiles and the team focus: planners only                     | no     |
-| `GET /calendar/<token>.ics`                                                  | The calendar feed (no session: the token is the key)           | —      |
+| Request                                                                      | Returns                                                                        | Token  |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ------ |
+| `GET /api/widgets/:id`                                                       | One widget's model (`me` and `board` are the signed-in user's)                 | yes    |
+| `GET /api/prs`                                                               | Every open PR, bots left out: panel order, hidden last                         | yes    |
+| `GET /api/me/queue`                                                          | The `me` model                                                                 | yes    |
+| `GET /api/me`                                                                | Who is signed in                                                               | yes    |
+| `GET /api/ws` (websocket)                                                    | Live models, below                                                             | no     |
+| `GET /api/tokens`                                                            | Your tokens (name, first characters, created, last used)                       | no     |
+| `POST /api/tokens`                                                           | `{"name":"…"}` → a new token, shown this once                                  | no     |
+| `DELETE /api/tokens/:id`                                                     | Revokes one of your tokens                                                     | no     |
+| `PUT /api/work/report`                                                       | A reporter's tasks for one PC (below)                                          | report |
+| `GET /api/priorities`                                                        | Queue profiles, team focus, your pick, people, history                         | yes    |
+| `POST /api/priorities/preview`                                               | `{"labels":[…]}` → the order those labels give                                 | yes    |
+| `PUT /api/priorities/pick`                                                   | `{"profileId":n\|null,"login":…}`: someone's profile: planners                 | no     |
+| `PUT /api/priorities/mine`, `DELETE /api/priorities/mine`                    | `{"labels":[…],"login":…}`: someone's own labels, made their profile: planners | no     |
+| `POST/PUT/DELETE /api/priorities/profiles[/:id]`, `PUT /api/priorities/team` | Shared profiles and the team focus: planners only                              | no     |
+| `GET /calendar/<token>.ics`                                                  | The calendar feed (no session: the token is the key)                           | —      |
 
 Tokens are made in **Settings** (the gear at the top right): for scripts and
 tools such as the aurora-tools panel or a task-manager sync, so they read the
@@ -176,11 +177,17 @@ long it has waited. A line above Next to review names the profiles in use.
 
 A **profile** is a name, what it is for, and labels in order. The
 **planners** (`planners:` in `hub.config.yaml`, the project manager and
-whoever else steers the work) make and change profiles in the
+whoever else steers the work) make and change the **shared profiles** in the
 **Priorities** window (the numbered-list icon in the top bar), set the
 **team focus** that orders everyone's queue, and set each person's profile.
-Everyone else sees the same window, picks their own profile, and can preview
-an order. Every change is kept in the window's history (who, what, when).
+
+Each person's profile is set by a planner, under **People** in the same
+window: a shared profile, or **their own labels**, an ordered list for that
+person alone (the areas they work on, say), edited with a preview of the
+order it gives. Their own labels come before the team focus, in their queue
+only, and can't be the team focus. Developers see their profile and its
+labels in the window, read-only. Someone appears under People once they have
+signed in. Every change is kept in the window's history (who, what, when).
 Nothing is written to GitHub: the Priority and labels are read as they are.
 
 ## Hub status and your layout

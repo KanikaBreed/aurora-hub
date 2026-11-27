@@ -235,7 +235,11 @@ What stays exposed: the first step reaches npm's registry, or the one an
 `.npmrc` names, and Docker itself. That is why the STOP files come first.
 
 For a UI change, the browser tests and the description's screenshots show
-it; ask the author for a screenshot of what they don't show.
+it; ask the author for a screenshot of what they don't show. The images
+come from the `pr-screenshots` branch, pinned to a commit, or from GitHub's
+own attachments for a fork. An image from another site is a finding: it
+can change after the review, and it lives outside the repository's access
+rules.
 
 ## 7. Post the review
 

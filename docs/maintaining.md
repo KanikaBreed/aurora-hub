@@ -11,6 +11,8 @@ the repository's owner.
       e-mail included. Check `git log --format='%ae' | sort -u`.
 - [ ] No real deployment address, token or recorded payload in the tree
       (`hub.example.org` in the docs; recordings in `.scratch/`).
+- [ ] The images on the `pr-screenshots` branch show fixture data only:
+      they become public too, and its ruleset keeps them there.
 - [ ] Settings › General › Danger zone › **Change visibility** › Public.
 
 ## Settings › General
@@ -34,6 +36,18 @@ New branch ruleset, target the default branch, enforcement Active:
 - Bypass list: **Repository admin**, "For pull requests only". Until a
   second maintainer can approve, this lets the owner merge their own pull
   request once CI is green; the merge still goes through a pull request.
+
+## Settings › Rules › Rulesets: `pr-screenshots`
+
+New branch ruleset, target `pr-screenshots`, enforcement Active:
+**Restrict deletions** and **Block force pushes**. The branch holds the
+images of pull request descriptions (CONTRIBUTING.md, "Screenshots"), and
+their links name its commits: a deleted branch or a rewritten history
+breaks every description that shows one.
+
+Rulesets need a public repository or GitHub Pro, for this one and `main`'s:
+until then, only the rules in CONTRIBUTING.md and AGENTS.md protect the
+branch.
 
 ## Settings › Actions › General
 

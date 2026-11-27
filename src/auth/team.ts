@@ -1,5 +1,6 @@
-// The sign-in gate: which of the configured teams is this login an active
-// member of? Each team gives a role (hub.config.yaml `signIn.teams`), and
+// The sign-in gate: which of the sign-in teams is this login an active
+// member of? Each team gives a role (hub.config.yaml `signIn.teams`, and the
+// teams the planners added: ./sign-in-teams.ts), and
 // the roles decide what someone sees (src/access/). Asked with the App's
 // installation token (Organisation Members: read), so the answer does not
 // depend on what the user's own token may see.
@@ -42,12 +43,17 @@ async function teamState(gh: Pick<GitHubApi, 'get'>, org: string, team: string, 
   }
 }
 
-export function teamMembership(gh: Pick<GitHubApi, 'get'>, org: string, teams: SignInTeam[]): MembershipCheck {
+/** The sign-in teams: a list, or read again on every check (the planners can add some). */
+export type SignInTeams = SignInTeam[] | (() => Promise<SignInTeam[]>);
+
+const listOf = async (teams: SignInTeams) => (typeof teams === 'function' ? teams() : teams);
+
+export function teamMembership(gh: Pick<GitHubApi, 'get'>, org: string, teams: SignInTeams): MembershipCheck {
   return async (login) => {
     const roles: string[] = [];
     let pending = false;
     // Every team, even once one says yes: the roles of all of them count.
-    for (const t of teams) {
+    for (const t of await listOf(teams)) {
       const state = await teamState(gh, org, t.team, login);
       if (state === 'active' && !roles.includes(t.role)) roles.push(t.role);
       if (state === 'pending') pending = true;
@@ -57,16 +63,24 @@ export function teamMembership(gh: Pick<GitHubApi, 'get'>, org: string, teams: S
   };
 }
 
-/** One team's members, at most 1,000. */
+/** One team's members, at most 1,000; none once GitHub has no such team. */
 async function oneTeamMembers(gh: Pick<GitHubApi, 'get'>, org: string, team: string): Promise<string[]> {
   const logins: string[] = [];
   for (let page = 1; page <= 10; page++) {
-    const batch = await gh.get<{ login: string }[]>('/orgs/{org}/teams/{team_slug}/members', {
-      org,
-      team_slug: team,
-      per_page: 100,
-      page,
-    });
+    let batch: { login: string }[];
+    try {
+      batch = await gh.get<{ login: string }[]>('/orgs/{org}/teams/{team_slug}/members', {
+        org,
+        team_slug: team,
+        per_page: 100,
+        page,
+      });
+    } catch (e) {
+      // A team deleted or renamed on GitHub: the other teams' members are
+      // still listed, as the membership check reads it as no one (teamState).
+      if ((e as { status?: number }).status === 404) return logins;
+      throw e;
+    }
     logins.push(...batch.map((m) => m.login));
     if (batch.length < 100) break;
   }
@@ -77,9 +91,9 @@ async function oneTeamMembers(gh: Pick<GitHubApi, 'get'>, org: string, team: str
  * The sign-in teams' members, each once with the roles of their teams: the
  * people the planners give a profile or an access rule to.
  */
-export async function teamMembers(gh: Pick<GitHubApi, 'get'>, org: string, teams: SignInTeam[]): Promise<TeamMember[]> {
+export async function teamMembers(gh: Pick<GitHubApi, 'get'>, org: string, teams: SignInTeams): Promise<TeamMember[]> {
   const byLogin = new Map<string, TeamMember>();
-  for (const t of teams) {
+  for (const t of await listOf(teams)) {
     for (const login of await oneTeamMembers(gh, org, t.team)) {
       const key = login.toLowerCase();
       const m = byLogin.get(key) ?? { login, roles: [] };
@@ -90,37 +104,81 @@ export async function teamMembers(gh: Pick<GitHubApi, 'get'>, org: string, teams
   return [...byLogin.values()];
 }
 
+/** A team of the organisation, one the planners may add as a sign-in team. */
+export interface OrgTeam {
+  slug: string;
+  name: string;
+}
+
+/**
+ * The organisation's visible teams, at most 1,000 (Members: read, like the
+ * rest of this file). Not the secret ones: a sign-in team is named on the
+ * sign-in page, which anyone can open.
+ */
+export async function orgTeams(gh: Pick<GitHubApi, 'get'>, org: string): Promise<OrgTeam[]> {
+  const teams: OrgTeam[] = [];
+  for (let page = 1; page <= 10; page++) {
+    const batch = await gh.get<{ slug: string; name: string; privacy?: string }[]>('/orgs/{org}/teams', {
+      org,
+      per_page: 100,
+      page,
+    });
+    for (const t of batch) if (t.privacy !== 'secret') teams.push({ slug: t.slug, name: t.name });
+    if (batch.length < 100) break;
+  }
+  return teams;
+}
+
 /**
  * The teams' members, read again at most every `ttlMs`. Only the first read
  * waits for GitHub: later ones answer with the last list and refresh it in
  * the background. A failed read keeps the last list (or none, and the People
  * lists then show who has signed in) and is tried again a minute later.
+ * `clear()`, once the teams change, makes the next read wait for a new list
+ * (the last one still standing in if GitHub fails).
  */
 export function cachedTeamMembers<T>(
   read: () => Promise<T[]>,
   ttlMs = 10 * 60_000,
   now: () => number = Date.now,
   onError?: (err: unknown) => void,
-): () => Promise<T[]> {
+): (() => Promise<T[]>) & { clear: () => void } {
   let cache: { at: number; members: T[] } | null = null;
+  /** The list before a clear(): what a failed read falls back to then. */
+  let previous: T[] = [];
   let pending: Promise<T[]> | null = null;
-  const refresh = () =>
-    (pending ??= read()
-      .then((members) => {
-        cache = { at: now(), members };
-        return members;
-      })
+  // A read begun before a clear() answers its own callers, but isn't kept:
+  // it may list the teams as they were.
+  let generation = 0;
+  const refresh = () => {
+    if (pending) return pending;
+    const mine = generation;
+    const kept = (c: { at: number; members: T[] }) => {
+      if (mine === generation) cache = c;
+      return c.members;
+    };
+    const p: Promise<T[]> = read()
+      .then((members) => kept({ at: now(), members }))
       .catch((err) => {
         onError?.(err);
-        cache = { at: now() - ttlMs + 60_000, members: cache?.members ?? [] };
-        return cache.members;
+        return kept({ at: now() - ttlMs + 60_000, members: cache?.members ?? previous });
       })
       .finally(() => {
-        pending = null;
-      }));
-  return async () => {
+        if (pending === p) pending = null;
+      });
+    pending = p;
+    return p;
+  };
+  const members = async () => {
     if (!cache) return refresh();
     if (now() - cache.at >= ttlMs) void refresh();
     return cache.members;
   };
+  const clear = () => {
+    generation++;
+    if (cache) previous = cache.members;
+    cache = null;
+    pending = null;
+  };
+  return Object.assign(members, { clear });
 }

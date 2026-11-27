@@ -380,7 +380,7 @@ export const users = pgTable('users', {
   avatarUrl: text('avatar_url'),
   /**
    * The roles of the sign-in teams they are on (hub.config.yaml
-   * `signIn.teams`), as GitHub answered at sign-in or the hourly recheck.
+   * `signIn.teams` and those the planners added), as GitHub answered at sign-in or the hourly recheck.
    */
   roles: jsonb('roles').$type<string[]>().notNull().default([]),
   createdAt: ts('created_at').notNull().defaultNow(),
@@ -630,3 +630,16 @@ export const accessLog = pgTable(
   },
   (t) => [index('access_log_at_idx').on(t.at)],
 );
+
+/**
+ * Sign-in teams the planners added in the Access window, on top of
+ * hub.config.yaml `signIn.teams` (which they can't change): `team` is the
+ * GitHub team's slug, `name` its name when it was added.
+ */
+export const signInTeams = pgTable('sign_in_teams', {
+  team: text('team').primaryKey(),
+  name: text('name').notNull(),
+  role: text('role').notNull(),
+  addedBy: text('added_by').notNull(),
+  addedAt: ts('added_at').notNull().defaultNow(),
+});

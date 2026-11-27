@@ -5,8 +5,9 @@ import { issues } from '../../src/db/schema.js';
 import type { GitHubApi } from '../../src/github/client.js';
 import { operationName } from '../../src/github/queries.js';
 import { type GqlIssue, requestIssueRefresh } from '../../src/sync/repo-store.js';
-import { syncOpenIssues, syncQaIssues } from '../../src/sync/repo-sync.js';
+import { refreshIssues, syncOpenIssues, syncQaIssues } from '../../src/sync/repo-sync.js';
 import { getMeta, type SyncContext } from '../../src/sync/sync.js';
+import { handlers } from '../../src/webhooks/handlers.js';
 import { testDb } from '../helpers/db.js';
 
 const REPO = 1000001;
@@ -120,5 +121,150 @@ describe('a board change on a closed issue', () => {
       [1, true],
       [2, false],
     ]);
+  });
+});
+
+describe('what tells a QA has had their say', () => {
+  it("keeps when the board's Status last changed and the QA's latest comment, and leaves them alone otherwise", async () => {
+    const { ctx } = github([
+      {
+        nodes: [
+          node(1, {
+            statusChanges: {
+              nodes: [
+                { createdAt: '2026-11-20T00:00:00Z', project: { title: 'Board' } },
+                { createdAt: '2026-11-25T00:00:00Z', project: { title: 'Board' } },
+                // Another board's Status is not ours.
+                { createdAt: '2026-11-26T00:00:00Z', project: { title: 'Other' } },
+              ],
+            },
+            comments: {
+              nodes: [
+                { author: { login: 'Bob' }, createdAt: '2026-11-24T00:00:00Z' },
+                { author: { login: 'bob' }, createdAt: '2026-11-26T00:00:00Z' },
+                { author: { login: 'carol' }, createdAt: '2026-11-27T00:00:00Z' },
+                { author: null, createdAt: '2026-11-27T01:00:00Z' },
+              ],
+            },
+          }),
+        ],
+        hasNextPage: false,
+      },
+    ]);
+    await syncQaIssues(ctx, REPO);
+    const at = (t: string | null | undefined) => (t ? new Date(t).toISOString() : t);
+    const read = async () => {
+      const r = (await db.select().from(issues).where(eq(issues.repoId, REPO)))[0];
+      return { qa: r?.qa, statusSince: at(r?.statusSince), qaCommentedAt: at(r?.qaCommentedAt) };
+    };
+    expect(await read()).toMatchObject({
+      qa: 'bob',
+      statusSince: '2026-11-25T00:00:00.000Z',
+      qaCommentedAt: '2026-11-26T00:00:00.000Z',
+    });
+    // The open issues list doesn't read them: kept.
+    ctx.gh.graphql = async <T>() =>
+      ({ repository: { issues: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [node(1)] } } }) as T;
+    await syncOpenIssues(ctx, REPO);
+    expect(await read()).toMatchObject({
+      statusSince: '2026-11-25T00:00:00.000Z',
+      qaCommentedAt: '2026-11-26T00:00:00.000Z',
+    });
+  });
+});
+
+describe('a comment on an issue', () => {
+  it("asks a QA's issue to be read again, and no other plain issue", async () => {
+    const { ctx } = github([
+      { nodes: [node(1, { id: 'I_1' }), node(2, { id: 'I_2', labels: { nodes: [] } })], hasNextPage: false },
+    ]);
+    await syncQaIssues(ctx, REPO);
+    const comment = (n: number, labels: string[]) => ({
+      action: 'created',
+      repository: { id: REPO, name: 'y', owner: { login: 'x' } },
+      issue: { number: n, node_id: `I_${n}`, labels: labels.map((name) => ({ name })) },
+      comment: { id: n, user: { login: 'bob' }, body: 'All good', created_at: '2026-11-27T00:00:00Z' },
+    });
+    await db.transaction((tx) => handlers.issue_comment(tx, comment(1, ['QA-assigned'])));
+    await db.transaction((tx) => handlers.issue_comment(tx, comment(2, ['bug'])));
+    const rows = await db.select().from(issues).where(eq(issues.repoId, REPO)).orderBy(issues.number);
+    expect(rows.map((r) => [r.number, r.refreshRequestedAt !== null])).toEqual([
+      [1, true],
+      [2, false],
+    ]);
+  });
+});
+
+describe('a QA issue changed where its Status changes and comments are not read', () => {
+  const qaRead = (o: Partial<GqlIssue> = {}) =>
+    node(1, {
+      id: 'I_1',
+      projectItems: { nodes: [item('Board', 'Waiting Review', 'ann')] },
+      statusChanges: { nodes: [{ createdAt: '2026-11-20T00:00:00Z', project: { title: 'Board' } }] },
+      comments: { nodes: [{ author: { login: 'ann' }, createdAt: '2026-11-21T00:00:00Z' }] },
+      ...o,
+    });
+  const at = (t: string | null | undefined) => (t ? new Date(t).toISOString() : (t ?? null));
+  const row = async () => (await db.select().from(issues).where(eq(issues.repoId, REPO)))[0];
+  /** GitHub answering the open issues list with this node, and the refresh by node id with that one. */
+  const answering = (ctx: SyncContext, listed: GqlIssue, byNode: GqlIssue) => {
+    ctx.gh.graphql = async <T>(q: string) => {
+      const op = operationName(q);
+      if (op === 'OpenIssues')
+        return { repository: { issues: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [listed] } } } as T;
+      if (op === 'IssuesByNode') return { nodes: [{ ...byNode, repository: { databaseId: REPO } }] } as T;
+      throw new Error(`unexpected ${op}`);
+    };
+  };
+
+  it('is read again with them: back in Waiting Review after its QA said it failed, it is theirs again', async () => {
+    const { ctx } = github([{ nodes: [qaRead()], hasNextPage: false }]);
+    await syncQaIssues(ctx, REPO);
+    expect((await row())?.refreshRequestedAt).toBeNull();
+    // Moved to In progress then back, seen only by the open issues list (no board webhook).
+    const back = qaRead({
+      statusChanges: { nodes: [{ createdAt: '2026-11-25T00:00:00Z', project: { title: 'Board' } }] },
+    });
+    answering(ctx, node(1, { id: 'I_1', projectItems: { nodes: [item('Board', 'In progress', 'ann')] } }), back);
+    await syncOpenIssues(ctx, REPO);
+    // The list's own clear doesn't take it back.
+    expect((await row())?.refreshRequestedAt).not.toBeNull();
+    await new Promise((r) => setTimeout(r, 5));
+    expect(await refreshIssues(ctx, REPO, 0)).toBe(1);
+    const r = await row();
+    expect([at(r?.statusSince), at(r?.qaCommentedAt), r?.refreshRequestedAt]).toEqual([
+      '2026-11-25T00:00:00.000Z',
+      '2026-11-21T00:00:00.000Z',
+      null,
+    ]);
+    // Unchanged on the next list: not asked again.
+    answering(ctx, node(1, { id: 'I_1', projectItems: { nodes: [item('Board', 'Waiting Review', 'ann')] } }), back);
+    await syncOpenIssues(ctx, REPO);
+    await syncOpenIssues(ctx, REPO);
+    expect((await row())?.refreshRequestedAt).toBeNull();
+  });
+
+  it("forgets the last QA's note when another is named, and keeps a note older than the comments read", async () => {
+    const { ctx } = github([{ nodes: [qaRead()], hasNextPage: false }]);
+    await syncQaIssues(ctx, REPO);
+    answering(ctx, node(1, { id: 'I_1', projectItems: { nodes: [item('Board', 'Waiting Review', 'ben')] } }), qaRead());
+    await syncOpenIssues(ctx, REPO);
+    const r = await row();
+    expect([r?.qa, r?.qaCommentedAt, r?.refreshRequestedAt !== null]).toEqual(['ben', null, true]);
+
+    // Ann again; her note now past the 20 comments read: kept.
+    const { ctx: again } = github([
+      { nodes: [qaRead()], hasNextPage: false },
+      { nodes: [qaRead({ comments: { nodes: [] } })], hasNextPage: false },
+    ]);
+    await syncQaIssues(again, REPO);
+    await syncQaIssues(again, REPO);
+    expect(at((await row())?.qaCommentedAt)).toBe('2026-11-21T00:00:00.000Z');
+  });
+
+  it('counts from when it was added to the board when the timeline shows no Status change', async () => {
+    const { ctx } = github([{ nodes: [qaRead({ statusChanges: { nodes: [] } })], hasNextPage: false }]);
+    await syncQaIssues(ctx, REPO);
+    expect(at((await row())?.statusSince)).toBe('2026-11-01T00:00:00.000Z');
   });
 });

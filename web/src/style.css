@@ -1636,6 +1636,31 @@ a.person-link:hover {
   text-decoration-style: solid;
 }
 
+/* The shared filter's bar (web/src/lens.tsx) */
+.lens-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 13px;
+}
+.lens-bar input {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--field);
+  color: var(--ink);
+  font: inherit;
+}
+.lens-hidden {
+  margin: 4px 14px 8px;
+  font-size: 12px;
+}
+
 /* Today (web/src/Today.tsx) */
 .today .page-head h2 svg {
   vertical-align: -3px;

@@ -27,6 +27,9 @@ function issue(
     assignees?: string[];
     bot?: boolean;
     sub?: [number, number];
+    labels?: string[];
+    qa?: string;
+    reason?: string;
   } = {},
 ) {
   return {
@@ -35,12 +38,13 @@ function issue(
     title: `Issue ${n}`,
     url: `https://github.com/x/issues/${n}`,
     state: o.closed ? ('CLOSED' as const) : ('OPEN' as const),
+    stateReason: o.reason ?? (o.closed ? 'COMPLETED' : null),
     createdAt: '2026-11-01T00:00:00Z',
     updatedAt: '2026-11-20T00:00:00Z',
     closedAt: o.closed ? '2026-11-22T00:00:00Z' : null,
     author: o.bot ? { login: 'renovate[bot]', __typename: 'Bot' } : { login: 'someone', __typename: 'User' },
     assignees: { nodes: (o.assignees ?? []).map((login) => ({ login })) },
-    labels: { nodes: [] },
+    labels: { nodes: (o.labels ?? []).map((name) => ({ name })) },
     milestone: o.milestone ? { number: o.milestone } : null,
     issueType: o.type ? { name: o.type } : null,
     parent: o.parent ? { number: o.parent } : null,
@@ -53,6 +57,7 @@ function issue(
               createdAt: '2026-11-01T00:00:00Z',
               project: { title: 'Aurora Team Planning' },
               status: { name: o.status },
+              qa: o.qa ? { name: o.qa } : null,
             },
           ]
         : [],
@@ -95,6 +100,12 @@ beforeEach(async () => {
     issue(22, { parent: 20, closed: true, milestone: 3 }),
     issue(23, { parent: 20, bot: true }),
     issue(24, { status: 'Todo' }),
+    issue(30, { status: 'In progress', labels: ['QA-Assigned'], qa: 'bob' }),
+    issue(31, { status: 'Todo', labels: ['qa-assigned'] }),
+    issue(32, { status: 'Done', labels: ['qa-assigned'], qa: 'Bob', closed: true }),
+    // Closed, not done: not planned, though the board's automation moved it to Done.
+    issue(33, { status: 'Done', labels: ['qa-assigned'], qa: 'bob', closed: true, reason: 'NOT_PLANNED' }),
+    issue(34, { status: 'Todo', qa: 'carol' }),
   ])
     await storeIssueNode(db, REPO.id, i, 'Aurora Team Planning');
   const bus = localBus();
@@ -162,8 +173,25 @@ describe('the page routes', () => {
     expect((await get('/api/milestones/9')).statusCode).toBe(404);
   });
 
+  it('give the QA page: open issues by QA, none named first, and what each has done', async () => {
+    const m = (await get('/api/qa')).json();
+    expect(
+      m.open.map((g: { qa: string | null; items: { number: number }[] }) => [g.qa, g.items.map((i) => i.number)]),
+    ).toEqual([
+      [null, [31]],
+      ['bob', [30]],
+      ['carol', [34]],
+    ]);
+    expect(m.open[2].items[0].unlabelled).toBe(true);
+    expect(m.people).toContainEqual(
+      expect.objectContaining({ login: 'bob', open: 1, doneAll: 1, lastDoneAt: '2026-11-22T00:00:00.000Z' }),
+    );
+    expect(m.people).toContainEqual(expect.objectContaining({ login: 'carol', open: 0 }));
+    expect(m.totals).toMatchObject({ open: 2, unnamed: 1, doneAll: 1 });
+  });
+
   it('need a sign-in', async () => {
-    for (const url of ['/api/people/alice', '/api/epics/20', '/api/milestones/3'])
+    for (const url of ['/api/people/alice', '/api/epics/20', '/api/milestones/3', '/api/qa'])
       expect((await app.inject({ url })).statusCode).toBe(401);
   });
 });

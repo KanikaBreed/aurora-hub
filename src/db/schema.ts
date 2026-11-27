@@ -195,6 +195,8 @@ export const issues = pgTable(
     title: text('title').notNull(),
     url: text('url').notNull(),
     state: text('state', { enum: ['open', 'closed'] }).notNull(),
+    /** GitHub's close reason, lower case: completed, not_planned, duplicate, reopened. */
+    stateReason: text('state_reason'),
     authorLogin: text('author_login'),
     authorType: text('author_type'),
     assignees: jsonb('assignees').$type<string[]>().notNull().default([]),
@@ -207,6 +209,8 @@ export const issues = pgTable(
     /** Status on the configured project board (Projects v2), null when not on it. */
     boardStatus: text('board_status'),
     boardAddedAt: ts('board_added_at'),
+    /** The board's QA field: the login of the QA who tests it, null when none is named. */
+    qa: text('qa'),
     /** A board change (projects_v2_item) asked for this issue to be read again. */
     refreshRequestedAt: ts('refresh_requested_at'),
     /** The organisation's issue type: Bug, Feature, Task, Epic. */

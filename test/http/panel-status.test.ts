@@ -12,7 +12,7 @@ import { judge } from '../../src/http/status.js';
 import { localBus } from '../../src/redis.js';
 import { recomputePrStates } from '../../src/state/pr-state-store.js';
 import { storePrNode, upsertRepoInfo } from '../../src/sync/store.js';
-import { nextToReview, type Snapshot, type SnapshotPr } from '../../src/widgets/model.js';
+import { NEXT_COUNT, nextToReview, type Snapshot, type SnapshotPr } from '../../src/widgets/model.js';
 import { EMPTY_PHASE2 } from '../../src/widgets/phase2.js';
 import { WidgetService } from '../../src/widgets/service.js';
 import { pr } from '../fixtures/prs/cases.js';
@@ -91,12 +91,13 @@ describe('next to review', () => {
         snapPr(3, { reviewing: ['carol'] }),
         snapPr(4, { mergeable: 'CONFLICTING' }),
         snapPr(5, { isDraft: true }),
-        snapPr(6),
-        snapPr(7),
-        snapPr(8),
+        // One more ready PR than the places: the newest is left for later.
+        ...Array.from({ length: NEXT_COUNT }, (_, i) =>
+          snapPr(6 + i, { createdAt: new Date(Date.UTC(2026, 10, 12 + i)).toISOString() }),
+        ),
       ]),
     );
-    expect(list.map((p) => p.item.number)).toEqual([1, 6, 7]);
+    expect(list.map((p) => p.item.number)).toEqual([1, ...Array.from({ length: NEXT_COUNT - 1 }, (_, i) => 6 + i)]);
   });
 
   it('leaves out a PR I reviewed since its last update', () => {

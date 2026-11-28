@@ -7,7 +7,14 @@
 // theirs, and their PRs (src/widgets/contribute.ts); a planner offers issues
 // there.
 
-import { IconArrowLeft, IconBrandGithubFilled, IconFilter, IconX } from '@tabler/icons-react';
+import {
+  IconArrowLeft,
+  IconBrandGithubFilled,
+  IconChevronDown,
+  IconChevronRight,
+  IconFilter,
+  IconX,
+} from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
 import { PersonLink } from './PersonLink';
@@ -104,14 +111,73 @@ function Shell({
   );
 }
 
-function Section({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
+/**
+ * Whether a section is folded to its title: kept in this browser, as the
+ * cards' layout is (layout.tsx). It keeps the count it was folded at, and
+ * unfolds for good once the count rises past it: something new is worth
+ * seeing, and stays in view once seen.
+ */
+function useFolded(key: string | undefined, count = 0): [boolean, () => void] {
+  const stored = key ? `hub-folded-${key}` : null;
+  const [at, setAt] = useState<number | null>(() => {
+    try {
+      const v = stored ? localStorage.getItem(stored) : null;
+      return v == null ? null : Number(v) || 0;
+    } catch {
+      return null;
+    }
+  });
+  const folded = at != null && count <= at;
+  const keep = (next: number | null) => {
+    setAt(next);
+    if (!stored) return;
+    try {
+      if (next == null) localStorage.removeItem(stored);
+      else localStorage.setItem(stored, String(next));
+    } catch {
+      // storage blocked: kept until the page closes
+    }
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only a rise in the count unfolds it.
+  useEffect(() => {
+    if (at != null && count > at) keep(null);
+  }, [at, count]);
+  return [folded, () => keep(folded ? null : count)];
+}
+
+/** A page's section; `fold`: a name to keep its folding by, for a button that folds it to its title. */
+function Section({
+  title,
+  count,
+  fold,
+  children,
+}: {
+  title: string;
+  count?: number;
+  fold?: string;
+  children: ReactNode;
+}) {
+  const [folded, toggle] = useFolded(fold, count);
   return (
-    <section className="card page-section">
+    <section className={`card page-section${folded ? ' folded' : ''}`}>
       <header className="card-head">
+        {fold ? (
+          <button
+            type="button"
+            className="fold"
+            aria-expanded={!folded}
+            // One name; aria-expanded says which way it is.
+            aria-label={`Fold ${title}`}
+            title={folded ? 'Unfold' : 'Fold to its title'}
+            onClick={toggle}
+          >
+            {folded ? <IconChevronRight size={14} /> : <IconChevronDown size={14} />}
+          </button>
+        ) : null}
         <h2>{title}</h2>
         {count != null ? <span className="count">{count}</span> : null}
       </header>
-      <div className="card-body">{children}</div>
+      {folded ? null : <div className="card-body">{children}</div>}
     </section>
   );
 }
@@ -975,7 +1041,7 @@ export function ContributePage() {
           ) : (
             data.people.map((p) => (
               <div key={p.login}>
-                <Section title="Offered to you" count={p.offered.length}>
+                <Section title="Offered to you" count={p.offered.length} fold="contribute-offered">
                   {offered(p, false)}
                 </Section>
                 <Section title="Claimed by you" count={p.claimed.length}>

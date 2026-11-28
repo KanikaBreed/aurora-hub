@@ -68,14 +68,24 @@ pub fn record(
     let old: Option<Record> = fs::read_to_string(&file)
         .ok()
         .and_then(|s| serde_json::from_str(s.trim_start_matches('\u{feff}')).ok());
-    let state = match event {
-        "PostToolUse" | "UserPromptSubmit" => "working".to_string(),
-        "Notification" => "waiting".to_string(),
-        "Stop" | "SessionStart" => "idle".to_string(),
+    let (state, waiting_for) = match event {
+        "PostToolUse" | "UserPromptSubmit" => ("working".to_string(), None),
+        "Notification" => match wait_of(data) {
+            // The turn ended a while ago: waiting for a reply, unless a wait is
+            // already going on (it keeps its kind and its start).
+            Wait::For(Some("reply")) if old.as_ref().is_some_and(|o| o.state == "waiting") => {
+                return Ok(());
+            }
+            Wait::For(what) => ("waiting".to_string(), what.map(String::from)),
+            Wait::Answered => ("working".to_string(), None),
+            // Left as it is: a wait going on keeps its start.
+            Wait::Not => return Ok(()),
+        },
+        "Stop" | "SessionStart" => ("idle".to_string(), None),
         _ => old
             .as_ref()
-            .map(|o| o.state.clone())
-            .unwrap_or_else(|| "idle".into()),
+            .map(|o| (o.state.clone(), o.waiting_for.clone()))
+            .unwrap_or_else(|| ("idle".into(), None)),
     };
     let started = old
         .as_ref()
@@ -96,6 +106,7 @@ pub fn record(
         id,
         place,
         state,
+        waiting_for,
         started_at: Some(started),
         at: iso(now),
         pr,
@@ -104,6 +115,48 @@ pub fn record(
     fs::create_dir_all(paths.session_dir())?;
     // Whole or not at all: the tray reads these files every few seconds.
     config::write_atomic(&file, serde_json::to_string(&rec)?.as_bytes())
+}
+
+/// What a `Notification` says of the session.
+#[derive(Debug, PartialEq)]
+enum Wait {
+    /// It waits for its human: for a "permission", a "question" or a "reply"
+    /// (its turn ended), None when unclear.
+    For(Option<&'static str>),
+    /// An MCP server's form was answered: the turn goes on.
+    Answered,
+    /// Not a wait: a sign-in, a usage limit, a mod's message…
+    Not,
+}
+
+/// Claude Code's `notification_type`. Its message is read here only, to tell
+/// Claude's question from a tool use to approve, and never kept.
+fn wait_of(data: &Value) -> Wait {
+    match data["notification_type"].as_str() {
+        // Claude's own question comes as a permission to use its question tool.
+        Some("permission_prompt") => Wait::For(Some(
+            if data["message"]
+                .as_str()
+                .is_some_and(|m| m.trim_end().ends_with("AskUserQuestion"))
+            {
+                "question"
+            } else {
+                "permission"
+            },
+        )),
+        // An MCP server's form or link to answer: a question too, though not Claude's.
+        Some("elicitation_dialog" | "elicitation_url_dialog") => Wait::For(Some("question")),
+        Some("elicitation_complete" | "elicitation_response") => Wait::Answered,
+        // A minute after the turn ended, with no answer typed.
+        Some("idle_prompt") => Wait::For(Some("reply")),
+        Some(
+            "auth_success" | "auth_storage_failure" | "agent_completed" | "plugin_notification",
+        ) => Wait::Not,
+        Some(t) if t.starts_with("quota_") => Wait::Not,
+        // An older Claude Code (no type), a background session needing input
+        // (agent_needs_input) or a newer type: a wait, as before.
+        _ => Wait::For(None),
+    }
 }
 
 /// A short hash: tells sessions apart without sending their id.
@@ -506,13 +559,89 @@ mod tests {
         assert_eq!(read().place, "avatar-gaze");
         assert!(paths.agent_dir().join("avatar-gaze").exists());
         record(&paths, &config, &ev("Notification"), now).unwrap();
-        assert_eq!(read().state, "waiting");
+        assert_eq!(
+            (read().state.as_str(), read().waiting_for),
+            ("waiting", None)
+        );
+        let note = |kind: &str, message: &str| {
+            let mut e = ev("Notification");
+            e["notification_type"] = json!(kind);
+            e["message"] = json!(message);
+            e
+        };
+        let perm = note(
+            "permission_prompt",
+            "Claude needs your permission to use Bash",
+        );
+        record(&paths, &config, &perm, now).unwrap();
+        assert_eq!(read().waiting_for.as_deref(), Some("permission"));
+        // The message stays here: only the kind of wait is kept.
+        assert!(
+            !fs::read_to_string(&file)
+                .unwrap()
+                .contains("needs your permission")
+        );
+        let ask = note(
+            "permission_prompt",
+            "Claude needs your permission to use AskUserQuestion",
+        );
+        record(&paths, &config, &ask, now).unwrap();
+        assert_eq!(read().waiting_for.as_deref(), Some("question"));
+        // The turn's end noticed during a wait: the wait keeps its kind and start.
+        let later = now + chrono::Duration::minutes(1);
+        record(
+            &paths,
+            &config,
+            &note("idle_prompt", "Claude is waiting for your input"),
+            later,
+        )
+        .unwrap();
+        assert_eq!(
+            (
+                read().state.as_str(),
+                read().waiting_for.as_deref(),
+                read().at
+            ),
+            ("waiting", Some("question"), iso(now))
+        );
+        record(&paths, &config, &note("auth_success", "Signed in"), later).unwrap();
+        assert_eq!(read().at, iso(now));
         let mut tool = ev("PostToolUse");
         tool["tool_input"] = json!({ "command": "gh pr view 321" });
         record(&paths, &config, &tool, now).unwrap();
         assert_eq!((read().state.as_str(), read().pr), ("working", Some(321)));
+        assert_eq!(read().waiting_for, None);
         record(&paths, &config, &ev("Stop"), now).unwrap();
         assert_eq!((read().state.as_str(), read().pr), ("idle", Some(321)));
+        // A minute after the turn ended: waiting for a reply.
+        record(
+            &paths,
+            &config,
+            &note("idle_prompt", "Claude is waiting for your input"),
+            now,
+        )
+        .unwrap();
+        assert_eq!(
+            (read().state.as_str(), read().waiting_for.as_deref()),
+            ("waiting", Some("reply"))
+        );
+        record(
+            &paths,
+            &config,
+            &note("elicitation_dialog", "An MCP server needs your input"),
+            now,
+        )
+        .unwrap();
+        assert_eq!(
+            (read().state.as_str(), read().waiting_for.as_deref()),
+            ("waiting", Some("question"))
+        );
+        // Answered: the turn goes on.
+        record(&paths, &config, &note("elicitation_response", "Sent"), now).unwrap();
+        assert_eq!(
+            (read().state.as_str(), read().waiting_for),
+            ("working", None)
+        );
         record(&paths, &config, &ev("SessionEnd"), now).unwrap();
         assert!(!file.exists());
 

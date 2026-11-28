@@ -160,6 +160,22 @@ describe('the report route', () => {
     expect((await db.select().from(agentTasks))[0]?.sessions).toEqual([]);
     expect((await db.select().from(agentReporters))[0]?.sessions).toEqual([]);
 
+    // What a session waits for: kept while it waits, an unknown kind read as unknown.
+    await send(report, {
+      machine: 'desk',
+      tasks: [],
+      sessions: [
+        { ...sess('aaaa1111', 'waiting'), waitingFor: 'question', pr: 3935 },
+        { ...sess('bbbb2222', 'waiting'), waitingFor: 'telepathy' },
+        { ...sess('cccc3333', 'working'), waitingFor: 'permission' },
+      ],
+    });
+    expect((await db.select().from(agentReporters))[0]?.sessions.map((x) => [x.id, x.waitingFor, x.pr])).toEqual([
+      ['aaaa1111', 'question', 3935],
+      ['bbbb2222', null, null],
+      ['cccc3333', null, null],
+    ]);
+
     for (const bad of [sess('not-hex!', 'working'), sess('aaaa1111', 'sleeping')]) {
       expect((await send(report, { machine: 'desk', tasks: [], sessions: [bad] })).statusCode).toBe(400);
     }
@@ -351,6 +367,25 @@ describe('the Work in progress model', () => {
     const t = model.people[1]?.tasks[0];
     expect(t?.sessions.map((x) => x.id)).toEqual(['c3', 'b2', 'a1']);
     expect(t?.lastActivityAt).toBe('2026-11-26T09:58:30Z');
+  });
+
+  it("names a waiting session's PR only when it is one they may see", () => {
+    const row = agent('alice', 'desk', 'gaze', '2026-11-26T05:00:00Z');
+    const s = (id: string, pr: number) => ({
+      id,
+      state: 'waiting' as const,
+      startedAt: null,
+      lastAt: '2026-11-26T09:40:00Z',
+      waitingFor: 'reply' as const,
+      pr,
+    });
+    if (row.task) row.task.sessions = [s('a1', 600), s('b2', 601)];
+    // #601 is not in their (scoped) snapshot.
+    const model = buildWork({ computedAt: NOW, staleDays: 7, prs: [snapPr(600, {})], board: [], agents: [row] });
+    expect(model.waiting.map((w) => [w.id, w.pr, w.waitingFor])).toEqual([
+      ['a1', 600, 'reply'],
+      ['b2', null, 'reply'],
+    ]);
   });
 
   it('lists In progress issues per assignee, stale last, and the unassigned for a cleanup', () => {

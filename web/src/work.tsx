@@ -1,16 +1,26 @@
-// Work in progress: each person's agent tasks (from their reporter, when
-// they run one), their open PRs and their In progress issues; then the In
-// progress issues nobody is assigned to.
+// Work in progress: each person's most recent agent tasks (from their
+// reporter, when they run one), then their most recent open PRs and In
+// progress issues, the rest folded; then the In progress issues nobody is
+// assigned to.
 
 import { IconBriefcaseFilled, IconDeviceDesktopFilled, IconGitBranch } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { LensLeftOut } from './lens';
+import { LensLeftOut, useLens } from './lens';
 import { PersonLink } from './PersonLink';
 import { useOpenPr } from './PrPanel';
 import { PrRow, PrTags } from './PrRow';
 import { Ago } from './time';
-import type { SessionUser, WaitingSession, WorkIssue, WorkModel, WorkPerson, WorkSession, WorkTask } from './types';
+import type {
+  SessionUser,
+  WaitingSession,
+  WorkGithubItem,
+  WorkIssue,
+  WorkModel,
+  WorkPerson,
+  WorkSession,
+  WorkTask,
+} from './types';
 import { Card, loading, useWidget } from './widgets';
 
 /** The clock, ticking every 30 s: "active now" and "offline" follow it without a push. */
@@ -128,44 +138,94 @@ function Person({ person, model, now, me }: { person: WorkPerson; model: WorkMod
         </div>
       ))}
       <TaskList person={person} model={model} now={now} />
-      {person.prs.length ? (
-        <>
-          <ul className="prs">
-            {person.prs.map((pr) => (
-              <PrRow key={pr.number} pr={pr} />
-            ))}
-          </ul>
-          <LensLeftOut prs={person.prs} />
-        </>
-      ) : null}
-      {person.issues.length ? <Issues items={person.issues} /> : null}
+      <GithubList person={person} />
     </div>
   );
 }
 
-/** Tasks changed within `staleDays` (or with a session going on); the older ones folded below. */
+/**
+ * Tasks with a session going on, always (one waiting for days keeps an old
+ * activity time); then the most recent ones changed within `staleDays`, up to
+ * `shown.tasks` in all. The others folded below.
+ */
 function TaskList({ person, model, now }: { person: WorkPerson; model: WorkModel; now: number }) {
   const cutoff = model.staleDays * 86_400_000;
+  const busy = (t: WorkTask) => t.sessions.some((x) => x.state !== 'idle');
+  let room = person.shown.tasks - person.tasks.filter(busy).length;
   const recent: WorkTask[] = [];
-  const older: WorkTask[] = [];
+  const rest: WorkTask[] = [];
   for (const t of person.tasks) {
-    const busy = t.sessions.some((x) => x.state !== 'idle');
-    (busy || since(now, t.lastActivityAt) < cutoff ? recent : older).push(t);
+    if (busy(t)) recent.push(t);
+    else if (room > 0 && since(now, t.lastActivityAt) < cutoff) {
+      recent.push(t);
+      room--;
+    } else rest.push(t);
   }
+  const older = rest.filter((t) => since(now, t.lastActivityAt) >= cutoff);
   const row = (t: WorkTask) => (
     <Task key={`${t.machine}/${t.name}`} task={t} model={model} now={now} login={person.login} />
   );
   return (
     <>
       {recent.length ? <ul className="work-tasks">{recent.map(row)}</ul> : null}
-      {older.length ? (
+      {rest.length ? (
         <details className="older-tasks">
           <summary>
-            {older.length} older worktree{older.length > 1 ? 's' : ''}, unchanged for {model.staleDays}+ days
+            {older.length === rest.length
+              ? `${rest.length} older worktree${rest.length > 1 ? 's' : ''}, unchanged for ${model.staleDays}+ days`
+              : `${rest.length} more worktree${rest.length > 1 ? 's' : ''}`}
           </summary>
-          <ul className="work-tasks">{older.map(row)}</ul>
+          <ul className="work-tasks">{rest.map(row)}</ul>
         </details>
       ) : null}
+    </>
+  );
+}
+
+/** Their open PRs and In progress issues, the latest first: `shown.github` of them, the rest folded. */
+function GithubList({ person }: { person: WorkPerson }) {
+  // The filter first: a PR it hides would otherwise take a place among the first ones.
+  const lens = useLens();
+  const items = person.github.filter((x) => x.kind !== 'pr' || lens.matches(x.pr));
+  const shown = items.slice(0, person.shown.github);
+  const rest = items.slice(person.shown.github);
+  const prs = person.github.flatMap((x) => (x.kind === 'pr' ? [x.pr] : []));
+  return (
+    <>
+      <GithubRows items={shown} />
+      {rest.length ? (
+        <details className="older-tasks">
+          <summary>
+            {rest.length} more PR{rest.length > 1 ? 's' : ''} or issue{rest.length > 1 ? 's' : ''}
+          </summary>
+          <GithubRows items={rest} />
+        </details>
+      ) : null}
+      {prs.length ? <LensLeftOut prs={prs} /> : null}
+    </>
+  );
+}
+
+/** PRs and issues in their order: each run of one kind in its own list, styled as that kind. */
+function GithubRows({ items }: { items: WorkGithubItem[] }) {
+  const runs: WorkGithubItem[][] = [];
+  for (const x of items) {
+    const last = runs.at(-1);
+    if (last && last[0].kind === x.kind) last.push(x);
+    else runs.push([x]);
+  }
+  const key = (x: WorkGithubItem) => (x.kind === 'pr' ? `pr-${x.pr.number}` : `issue-${x.issue.number}`);
+  return (
+    <>
+      {runs.map((run) =>
+        run[0].kind === 'pr' ? (
+          <ul key={key(run[0])} className="prs">
+            {run.flatMap((x) => (x.kind === 'pr' ? [<PrRow key={x.pr.number} pr={x.pr} />] : []))}
+          </ul>
+        ) : (
+          <Issues key={key(run[0])} items={run.flatMap((x) => (x.kind === 'issue' ? [x.issue] : []))} />
+        ),
+      )}
     </>
   );
 }

@@ -220,7 +220,7 @@ function Body() {
   return (
     <div className="setting priorities">
       <p className="hint">
-        My queue's <b>Next up</b> (your issues and the PRs ready for your review), and each group of <b>Today</b>,
+        My queue's <b>Next up</b> (your Todo issues and the PRs ready for your review), and each group of <b>Today</b>,
         follow three keys, in this order: the board's <b>Priority</b> (a PR takes the best one of the issues it closes),
         then the <b>entries</b> of your profile and of the team focus (yours first, each in its order), then{' '}
         <b>how long it has waited</b>. An entry is a label, or <b>PR review</b> for the PRs ready for your review. An
@@ -624,8 +624,8 @@ function Editor({
 
 /**
  * The order these entries give now, the team focus after them: the PRs ready
- * for a review (anyone's) and the board's Todo and In progress issues, in one
- * list as My queue shows them.
+ * for a review (anyone's) and the board's Todo issues, in one list as My
+ * queue shows them.
  */
 function Preview({ entries, teamEntries }: { entries: ProfileEntry[]; teamEntries: ProfileEntry[] }) {
   const { data } = useQuery({
@@ -646,7 +646,7 @@ function Preview({ entries, teamEntries }: { entries: ProfileEntry[]; teamEntrie
         <p className="muted">Loading…</p>
       ) : (
         <>
-          <p className="hint">PRs ready for a review and board issues in Todo or In progress, epics left out</p>
+          <p className="hint">PRs ready for a review and board issues in Todo, epics left out</p>
           {data.up.length ? (
             <ol className="preview-list">
               {data.up.map((u) => {

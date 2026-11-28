@@ -11,7 +11,8 @@
 // as their rule scopes it, once per distinct access per snapshot. A change
 // of the rules is published on `widget:access`, for every page to be sent
 // its widgets again; a change of what the rules read (an issue's or a PR's
-// labels, assignees, the board's QA field, the reviews) on `widget:scope`,
+// labels, assignees, the board's QA field, the reviews, the offers and the
+// profiles that offer issues) on `widget:scope`,
 // for the pages of those who see only some to be sent theirs again: the
 // shared models may not change with it.
 
@@ -19,6 +20,7 @@ import {
   type Access,
   type AccessRules,
   accessKey,
+  offeredIn,
   resolveAccess,
   scopeSnapshot,
   seesAllShared,
@@ -27,6 +29,7 @@ import {
 } from '../access/access.js';
 import { loadAccessRules } from '../access/store.js';
 import type { FileConfig } from '../config/config.js';
+import { dropSpentOffers } from '../contribute/store.js';
 import type { Db } from '../db/client.js';
 import type { Bus } from '../redis.js';
 import {
@@ -114,6 +117,8 @@ export class WidgetService {
 
   private async recompute() {
     this.repoId ??= await findRepoId(this.o.db, this.o.config.repo.owner, this.o.config.repo.name);
+    // Offers of issues taken or closed since: before the snapshot reads them.
+    if (this.repoId != null) await dropSpentOffers(this.o.db, this.repoId);
     const snap = await loadSnapshot(this.o.db, this.repoId, this.o.config);
     snap.planners = this.o.config.planners ?? [];
     if (await this.loadRules()) this.accessPending = true;
@@ -159,6 +164,9 @@ export class WidgetService {
       snap.reviewsPosted,
       snap.linkedIssues,
       snap.crashes,
+      // What is offered to whom: a profile's change offers other issues too.
+      snap.offers,
+      snap.queue,
     ]);
     if (this.accessPending) {
       await this.o.bus.publish(ACCESS_CHANNEL, snap.computedAt);
@@ -216,7 +224,7 @@ export class WidgetService {
   async view(viewer: Viewer): Promise<{ snap: Snapshot; v: Visibility; key: string }> {
     const snap = await this.ready();
     const access = await this.accessFor(viewer);
-    const key = accessKey(access);
+    const key = accessKey(access, offeredIn(access.login, snap).size > 0);
     let s = this.scoped.get(key);
     if (!s) {
       const v = visibilityFor(access, snap);

@@ -1,15 +1,34 @@
-// Today (/today): what needs you now, by stage, from your work as the Hub
-// computes it (src/widgets/my-work.ts, src/widgets/today.ts), pushed live.
-// The rows are shared with My queue and a person's page: the same items,
-// drawn the same way.
+// Today (/today): what needs you now, from your work as the Hub computes it
+// (src/widgets/my-work.ts, src/widgets/today.ts), pushed live. A focus page:
+// the next action on top, Act now and Up next in full, what is under way or
+// waiting on others folded to a line, and beside them what you did today,
+// your PRs through the pipeline, your machines and main. The rows are shared
+// with a person's page: the same items, drawn the same way.
 
-import { IconAlertTriangleFilled, IconListNumbers, IconSunHigh } from '@tabler/icons-react';
-import { type ReactNode, useEffect } from 'react';
+import {
+  IconAlertTriangleFilled,
+  IconChevronRight,
+  IconInfoCircle,
+  IconListNumbers,
+  IconPlayerPlayFilled,
+} from '@tabler/icons-react';
+import { type ReactNode, useEffect, useState } from 'react';
+import { useOpenIssue } from './IssuePanel';
 import { openPriorities } from './Priorities';
 import { useOpenPr } from './PrPanel';
-import { prPath } from './route';
+import { follow, prPath } from './route';
+import { Ago } from './time';
 import { setPageTitle } from './title';
-import type { PrView, TodayGroup, TodayModel, TodaySession, WorkItem } from './types';
+import type {
+  BuildsModel,
+  PrView,
+  PullsModel,
+  TodayGroup,
+  TodayModel,
+  TodaySession,
+  WorkItem,
+  WorkModel,
+} from './types';
 import { prReason, reasonOf, Tag, WorkRow } from './WorkRow';
 import { focusText, useWidget } from './widgets';
 
@@ -38,68 +57,402 @@ export function TodayPage() {
       setPageTitle(null);
     };
   }, []);
+  // The date and Done today move on at midnight, a push or not.
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => tick((n) => n + 1), 60_000);
+    return () => clearInterval(t);
+  }, []);
   if (error && !data) return <p className="empty page">Today could not be read ({String(error)}).</p>;
   if (!data) return <p className="empty page">Loading…</p>;
+  const group = (id: TodayGroup['id']) => data.groups.find((g) => g.id === id);
+  const act = group('act')?.items ?? [];
+  const next = group('next')?.items ?? [];
+  const [first, ...rest] = act;
+  const later = data.groups.filter((g) => g.folded);
+  const count = (id: TodayGroup['id']) => group(id)?.items.length ?? 0;
   const focus = focusText(data.focus);
+  // Machines are a dev's and a contributor's (reporters are opt-in, theirs).
+  const reports = data.roles.includes('dev') || data.roles.includes('contributor');
   return (
     <main className="page today">
-      <header className="page-head">
-        <h2>
-          <IconSunHigh size={18} /> Today
-        </h2>
-        <span className="muted">{data.count ? `${data.count} to act on now` : 'Nothing waits on you now'}</span>
-      </header>
-      <p className="focus today-focus">
-        <IconListNumbers size={14} />
-        <span>
-          Each stage by Priority, then {focus ? `${focus}, then ` : ''}time waiting; your sessions first, and the next
-          reviews in their own order.
-        </span>
-        <button type="button" className="link-button" onClick={openPriorities}>
-          Priorities
-        </button>
+      <p className="today-lead">
+        <span className="muted">
+          {new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}
+        </span>{' '}
+        · {count('act')} to act on · {count('next')} up next · {count('flight')} in flight
       </p>
       {data.mainRed ? (
-        <p className="today-alert">
-          <IconAlertTriangleFilled size={15} /> main's CI is red
-          {data.mainRed.failed.length ? `: ${data.mainRed.failed.join(', ')}` : ''}.
+        <p className="today-alert" role="status">
+          <IconAlertTriangleFilled size={16} />
+          <span className="today-alert-text">
+            <b>main's CI is red</b>
+            {data.mainRed.failed.length ? `: ${data.mainRed.failed.join(', ')}` : ''}. Everyone's business.
+          </span>
         </p>
       ) : null}
-      {data.groups.map((g) => (
-        <section key={g.id} className="card page-section" aria-labelledby={`today-${g.id}`}>
-          <header className="card-head">
-            <h2 id={`today-${g.id}`}>{g.label}</h2>
-            <span className="count">{g.items.length}</span>
-          </header>
-          <div className="card-body">
-            <p className="hint today-hint">{HINTS[g.id]}</p>
-            {!g.items.length ? (
-              <p className="empty">Nothing here now.</p>
-            ) : g.folded ? (
-              <details className="today-more">
-                <summary>
-                  {g.items.length} item{g.items.length === 1 ? '' : 's'}
-                </summary>
-                <WorkList items={g.items} roles={data.tagRoles} />
-              </details>
-            ) : (
-              <WorkList items={g.items} roles={data.tagRoles} />
-            )}
-          </div>
-        </section>
-      ))}
-      {data.parked ? (
-        // On the page, between cards: a footnote's margins, not a card's hint.
-        <p className="footnote">
-          {data.parked} parked
-          {data.parked > data.limited ? ': drafts and PRs on hold' : ''}
-          {data.limited
-            ? `${data.parked > data.limited ? ', and' : ':'} ${data.limited} left out by the limits of your profile or the team focus`
-            : ''}
-          .
-        </p>
-      ) : null}
+      <div className="today-grid">
+        <div className="today-main">
+          {first ? <NextAction item={first} roles={data.tagRoles} /> : null}
+          <Stage
+            id="act"
+            label="Act now"
+            note={first ? (rest.length ? `${rest.length} more` : null) : null}
+            empty={first ? 'Nothing else waits on you now.' : 'Nothing waits on you now.'}
+          >
+            {rest.length ? <WorkList items={rest} roles={data.tagRoles} /> : null}
+          </Stage>
+          <Stage
+            id="next"
+            label="Up next"
+            empty="Nothing to pick up next."
+            tools={
+              <span className="today-order">
+                <IconListNumbers size={14} aria-hidden />
+                Priority, then {focus ? `${focus}, then ` : ''}time waiting
+                <button type="button" className="link-button" onClick={openPriorities}>
+                  Priorities
+                </button>
+              </span>
+            }
+          >
+            {next.length ? <WorkList items={next} roles={data.tagRoles} /> : null}
+          </Stage>
+          {later.length || data.parked ? (
+            <section className="today-later" aria-label="Later">
+              {later.map((g) => (
+                <details key={g.id} className="later-stage">
+                  <summary>
+                    <IconChevronRight size={14} className="later-chevron" aria-hidden />
+                    <b>{g.label}</b>
+                    <span className="muted">
+                      {g.items.length} · {glimpse(g.items)}
+                    </span>
+                  </summary>
+                  <p className="hint">{HINTS[g.id]}</p>
+                  <WorkList items={g.items} roles={data.tagRoles} />
+                </details>
+              ))}
+              {data.parked ? (
+                <p className="later-stage parked">
+                  <b>Parked</b>
+                  <span className="muted">
+                    {data.parked}
+                    {data.parked > data.limited ? ' · drafts and PRs on hold' : ''}
+                    {data.limited ? ` · ${data.limited} left out by the limits of your profile or the team focus` : ''}
+                  </span>
+                </p>
+              ) : null}
+            </section>
+          ) : null}
+        </div>
+        <aside className="today-side" aria-labelledby="today-side">
+          <h2 id="today-side" className="visually-hidden">
+            Around your work
+          </h2>
+          <DoneToday done={data.done} />
+          <MyPrs login={data.login} />
+          {reports ? <MyMachines login={data.login} /> : null}
+          <MainPanel />
+        </aside>
+      </div>
     </main>
+  );
+}
+
+/**
+ * A stage: its heading, kept in view while its rows scroll, and what it holds
+ * behind an info button; empty, one line (its tools still there).
+ */
+function Stage({
+  id,
+  label,
+  note,
+  empty,
+  tools,
+  children,
+}: {
+  id: TodayGroup['id'];
+  label: string;
+  note?: string | null;
+  empty: string;
+  tools?: ReactNode;
+  children: ReactNode;
+}) {
+  const [hint, setHint] = useState(false);
+  if (!children)
+    return (
+      <p className="stage-empty">
+        <b>{label}</b> <span className="muted">{empty}</span>
+        <span className="spacer" />
+        {tools}
+      </p>
+    );
+  return (
+    <section className="stage" aria-labelledby={`today-${id}`}>
+      <header className="stage-head">
+        <h2 id={`today-${id}`}>{label}</h2>
+        {note ? <span className="muted">{note}</span> : null}
+        <button
+          type="button"
+          className="icon-button bare"
+          aria-label={`What ${label} holds`}
+          aria-expanded={hint}
+          aria-controls={`today-${id}-hint`}
+          onClick={() => setHint(!hint)}
+        >
+          <IconInfoCircle size={15} />
+        </button>
+        <span className="spacer" />
+        {tools}
+      </header>
+      {/* Under the heading, in the page's flow: nothing to cover or to close. */}
+      {hint ? (
+        <p className="hint stage-hint" id={`today-${id}-hint`}>
+          {HINTS[id]}
+        </p>
+      ) : null}
+      {children}
+    </section>
+  );
+}
+
+/** A folded stage's line: its first items, by number or name. */
+function glimpse(items: WorkItem[]): string {
+  const name = (i: WorkItem) => {
+    const n = itemNumber(i);
+    return n ? `#${n} ${itemTitle(i)}` : itemTitle(i);
+  };
+  const shown = items.slice(0, 2).map(name).join(', ');
+  return items.length > 2 ? `${shown}, and ${items.length - 2} more` : shown;
+}
+
+/** Act now's first item, big: what to do, on what, since when, and the way to it. */
+function NextAction({ item: i, roles }: { item: WorkItem; roles: boolean }) {
+  const reason = reasonOf(i);
+  const openPr = useOpenPr();
+  const openIssue = useOpenIssue();
+  const n = itemNumber(i);
+  const url = itemUrl(i);
+  // A PR or an issue opens its side panel; anything else with an address (a milestone) opens it.
+  // A session or a task is on a PC, which its detail names: nothing to open from here.
+  const go =
+    i.pr && n ? (
+      <a className="button primary" href={prPath(n)} onClick={openPr(n)}>
+        Open #{n}
+      </a>
+    ) : i.issue && n ? (
+      <a className="button primary" href={i.issue.url} onClick={openIssue(n)}>
+        Open #{n}
+      </a>
+    ) : url && !i.session && !i.tasks.length ? (
+      <a className="button primary" href={url} target="_blank" rel="noreferrer">
+        Open
+      </a>
+    ) : null;
+  const detail = itemDetail(i, reason.text, openPr);
+  return (
+    <section className={`next-action${reason.tone ? ` rail-${reason.tone}` : ''}`} aria-labelledby="next-action">
+      <IconPlayerPlayFilled size={20} className="next-icon" aria-hidden />
+      <div className="next-body">
+        <h2 id="next-action" className="next-label">
+          Next action
+          {roles ? <Tag title="Which of your hats">{ROLE_NAME[i.role]}</Tag> : null}
+        </h2>
+        <p className="next-what">{reason.text}</p>
+        <p className="next-on">
+          {itemTitle(i)}
+          {n ? <span className="muted"> #{n}</span> : null}
+          {i.person ? <span className="muted"> · {i.person}</span> : null}
+        </p>
+        <p className="muted next-detail">
+          {detail ? <span>{detail}</span> : null}
+          {i.since ? (
+            <span>
+              waiting <Ago at={i.since} />
+            </span>
+          ) : null}
+        </p>
+      </div>
+      {go}
+    </section>
+  );
+}
+
+/** What you did today: the PRs you reviewed and your PRs merged, from midnight where you are. */
+function DoneToday({ done }: { done: TodayModel['done'] }) {
+  if (!done) return null;
+  const midnight = new Date();
+  midnight.setHours(0, 0, 0, 0);
+  const today = (at: string) => Date.parse(at) >= midnight.getTime();
+  const reviewed = done.reviewed.filter((r) => today(r.at)).length;
+  const merged = done.merged.filter((m) => today(m.at)).length;
+  return (
+    <section className="side-panel" aria-labelledby="done-today">
+      <h3 id="done-today">Done today</h3>
+      <div className="done-counts">
+        <span>
+          <b className="done-n">{reviewed}</b> PR{reviewed === 1 ? '' : 's'} reviewed
+        </span>
+        <span>
+          <b className="done-n">{merged}</b> PR{merged === 1 ? '' : 's'} merged
+        </span>
+      </div>
+    </section>
+  );
+}
+
+/** The pipeline's steps, a PR's place among them. */
+const STEPS = [
+  { id: 'draft', label: 'Draft' },
+  { id: 'review', label: 'Review' },
+  { id: 'decision', label: 'Decide' },
+  { id: 'ready', label: 'Ready' },
+  { id: 'queue', label: 'Queue' },
+] as const;
+
+/** Your open PRs, each through the pipeline's steps (src/domain/pipeline.ts), as Pull requests places them. */
+function MyPrs({ login }: { login: string }) {
+  const { data } = useWidget<PullsModel<PrView>>('pulls');
+  const openPr = useOpenPr();
+  const mine = (data?.rows ?? []).filter((r) => r.pr.author?.toLowerCase() === login.toLowerCase());
+  if (!data || !mine.length) return null;
+  return (
+    <section className="side-panel" aria-labelledby="my-prs">
+      <h3 id="my-prs">My PRs</h3>
+      <ul className="my-prs">
+        {mine.map((r) => {
+          // A draft sits before review; waiting on its author (red CI, changes asked), back at review.
+          // A draft sits before review; waiting on its author (red CI, changes asked), back at review;
+          // held (on hold, waiting for a slot), out of the steps.
+          const held = r.lane === 'held';
+          const at = r.pr.draft
+            ? 'draft'
+            : r.lane === 'waiting' || held
+              ? 'review'
+              : (r.lane as (typeof STEPS)[number]['id']);
+          // Back with you: red CI, changes asked, a conflict.
+          const back = !r.pr.draft && !held && (r.lane === 'waiting' || r.pr.conflicting);
+          const reason = held ? { text: r.why, tone: null } : prReason(r.pr);
+          const stepLabel = STEPS.find((s) => s.id === at)?.label;
+          return (
+            <li key={r.pr.number} className="my-pr">
+              <a href={prPath(r.pr.number)} onClick={openPr(r.pr.number)} className="my-pr-title">
+                #{r.pr.number} {r.pr.title}
+              </a>
+              <span
+                className="steps"
+                role="img"
+                aria-label={held ? r.why : `At ${stepLabel}${back ? ', back with you' : ''}`}
+              >
+                {STEPS.map((s) => (
+                  <span
+                    key={s.id}
+                    className={`step${!held && s.id === at ? ` on${back ? ' back' : ''}` : ''}`}
+                    title={s.label}
+                    aria-hidden
+                  />
+                ))}
+              </span>
+              {/* Its state's colour, or muted when all is well: never both (.muted would win). */}
+              <span className={`my-pr-why ${reason?.tone ? `tone-${reason.tone}` : 'muted'}`}>
+                {reason?.text ?? stepLabel}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+/** Your PCs, a line each; one line to set a reporter up when you have none. */
+function MyMachines({ login }: { login: string }) {
+  const { data } = useWidget<WorkModel>('work');
+  // A PC that stops reporting sends nothing: the clock marks it offline.
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => tick((n) => n + 1), 30_000);
+    return () => clearInterval(t);
+  }, []);
+  if (!data) return null;
+  const me = data.people.find((p) => p.login.toLowerCase() === login.toLowerCase());
+  const machines = me?.machines ?? [];
+  return (
+    <section className="side-panel" aria-labelledby="my-machines">
+      <h3 id="my-machines">
+        <a href="/machines" onClick={follow('/machines')}>
+          My machines
+        </a>
+      </h3>
+      {!me || !machines.length ? (
+        <p className="muted">
+          No reporter.{' '}
+          <a href="/machines" onClick={follow('/machines')}>
+            Set one up
+          </a>{' '}
+          to see your Claude sessions here.
+        </p>
+      ) : (
+        <ul className="machine-lines">
+          {machines.map((m) => {
+            const offline = Date.now() - Date.parse(m.reportedAt) > data.offlineMs;
+            const sessions = [
+              ...me.tasks.filter((t) => t.machine === m.machine).flatMap((t) => t.sessions),
+              ...(me.mainSessions.find((s) => s.machine === m.machine)?.sessions ?? []),
+            ];
+            const waiting = sessions.filter((x) => x.state === 'waiting').length;
+            const working = sessions.filter((x) => x.state === 'working').length;
+            return (
+              <li key={m.machine} className={`machine-line${offline ? ' offline' : ''}`}>
+                <span className="machine-dot" aria-hidden />
+                <span>{m.machine}</span>
+                <span className={waiting && !offline ? 'tone-amber' : 'muted'}>
+                  {offline
+                    ? 'offline'
+                    : waiting
+                      ? `${waiting} waiting`
+                      : working
+                        ? `${working} agent${working === 1 ? '' : 's'} working`
+                        : 'idle'}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** main: its CI, and the nightly. */
+function MainPanel() {
+  const { data } = useWidget<BuildsModel>('builds');
+  const ci = data?.main?.ci;
+  if (!data) return null;
+  return (
+    <section className="side-panel" aria-labelledby="main-panel">
+      <h3 id="main-panel">
+        <a href="/builds" onClick={follow('/builds')}>
+          main
+        </a>
+      </h3>
+      <p>
+        <span className={`tone-${ci?.state === 'Fail' ? 'danger' : ci?.state === 'Ok' ? 'success' : 'muted'}`}>
+          {ci ? (ci.state === 'Fail' ? 'CI red' : ci.state === 'Ok' ? 'CI green' : ci.label) : 'No CI read'}
+        </span>
+        <span className="muted">
+          {data.nightly ? (
+            <>
+              {' · nightly '}
+              {data.nightly.tag} <Ago at={data.nightly.publishedAt} />
+            </>
+          ) : (
+            ' · no nightly yet'
+          )}
+        </span>
+      </p>
+    </section>
   );
 }
 
@@ -153,6 +506,58 @@ function prDetail(pr: PrView, reason: WorkItem['reason']): string | null {
   return parts.filter(Boolean).join(' · ') || null;
 }
 
+/** What an item is about, for its row and the next action card. */
+function itemTitle(i: WorkItem): string {
+  if (i.session && !i.session.pr) return i.session.task ?? 'main checkout';
+  return (
+    i.pr?.title ??
+    i.issue?.title ??
+    i.session?.pr?.title ??
+    i.milestone?.title ??
+    i.tasks[0]?.branch ??
+    i.tasks[0]?.name ??
+    ''
+  );
+}
+const itemNumber = (i: WorkItem) => i.pr?.number ?? i.issue?.number ?? null;
+const itemUrl = (i: WorkItem) => i.pr?.url ?? i.issue?.url ?? i.milestone?.url ?? null;
+
+/** One detail: what the reason leaves out; null when it leaves nothing out. */
+function itemDetail(i: WorkItem, reasonText: string, openPr: ReturnType<typeof useOpenPr>): ReactNode {
+  const pr = i.pr;
+  const sessionPr = i.session?.pr ?? null;
+  // A planner's items say what is wrong (no Priority, stuck on red CI…): their own words.
+  if (i.relation === 'planner') return i.why || null;
+  if (pr) return prDetail(pr, i.reason);
+  if (i.session)
+    return (
+      <>
+        {sessionDetail(i.session)}
+        {sessionPr ? (
+          <>
+            {' · on '}
+            {/* The PR it works on, in its panel: not a row's number, the PR may be an item of its own. */}
+            <a href={sessionPr.number ? prPath(sessionPr.number) : undefined} onClick={openPr(sessionPr.number)}>
+              #{sessionPr.number}
+            </a>
+          </>
+        ) : null}
+      </>
+    );
+  if (i.kind === 'task') return `${i.tasks[0]?.machine ?? ''}${i.why === 'Open a PR?' ? '' : ` · ${i.why}`}` || null;
+  if (i.milestone) return i.why || null;
+  if (i.issue)
+    return (
+      [
+        i.issue.status && i.issue.status !== reasonText ? i.issue.status : null,
+        i.issue.prs.length ? i.issue.prs.map((n) => `PR #${n}`).join(', ') : null,
+      ]
+        .filter(Boolean)
+        .join(' · ') || null
+    );
+  return null;
+}
+
 function ItemRow({ item: i, roles, theirs }: { item: WorkItem; roles: boolean; theirs: boolean }) {
   const reason = reasonOf(i, theirs);
   const openPr = useOpenPr();
@@ -176,58 +581,17 @@ function ItemRow({ item: i, roles, theirs }: { item: WorkItem; roles: boolean; t
         {ROLE_NAME[i.role]}
       </Tag>,
     );
-  // One detail: what the reason leaves out.
   const pr = i.pr;
-  const sessionPr = i.session?.pr ?? null;
-  // A planner's items say what is wrong (no Priority, stuck on red CI…): their own words.
-  const detail: ReactNode =
-    i.relation === 'planner' ? (
-      i.why
-    ) : pr ? (
-      prDetail(pr, i.reason)
-    ) : i.session ? (
-      <>
-        {sessionDetail(i.session)}
-        {sessionPr ? (
-          <>
-            {' · on '}
-            {/* The PR it works on, in its panel: not a row's number, the PR may be an item of its own. */}
-            <a href={sessionPr.number ? prPath(sessionPr.number) : undefined} onClick={openPr(sessionPr.number)}>
-              #{sessionPr.number}
-            </a>
-          </>
-        ) : null}
-      </>
-    ) : i.kind === 'task' ? (
-      `${i.tasks[0]?.machine ?? ''}${i.why === 'Open a PR?' ? '' : ` · ${i.why}`}`
-    ) : i.milestone ? (
-      i.why
-    ) : i.issue ? (
-      [
-        i.issue.status && i.issue.status !== reason.text ? i.issue.status : null,
-        i.issue.prs.length ? i.issue.prs.map((n) => `PR #${n}`).join(', ') : null,
-      ]
-        .filter(Boolean)
-        .join(' · ') || null
-    ) : null;
-  const title =
-    pr?.title ??
-    i.issue?.title ??
-    i.session?.pr?.title ??
-    i.milestone?.title ??
-    i.tasks[0]?.branch ??
-    i.tasks[0]?.name ??
-    '';
   return (
     <WorkRow
       kind={i.kind}
       prState={pr ? (pr.queue.state ? 'queue' : pr.draft ? 'draft' : 'open') : undefined}
-      title={i.session && !i.session.pr ? (i.session.task ?? 'main checkout') : title}
-      number={pr?.number ?? i.issue?.number ?? null}
-      url={pr?.url ?? i.issue?.url ?? i.milestone?.url ?? null}
+      title={itemTitle(i)}
+      number={itemNumber(i)}
+      url={itemUrl(i)}
       rail={reason.tone ?? null}
       reason={reason}
-      detail={detail}
+      detail={itemDetail(i, reason.text, openPr)}
       tags={tags}
       person={i.person ?? pr?.author ?? null}
       since={i.since}

@@ -64,7 +64,8 @@ a read-only token's, without an App: [GitHub App](docs/github-app.md)).
   set (Priority, then the profiles' entries, within their limits): your sessions and PRs waiting on
   you, your reviews, the issues waiting for your test as a QA, a
   maintainer's decisions and merges, the issues you are working on, urgent
-  or stalled ones flagged
+  or stalled ones flagged; the next action on top, and beside them what you
+  did today, your PRs through the pipeline, your machines and `main`
   ([the dashboard](docs/dashboard.md#today)).
 - **A page for each person, epic and milestone**: someone's PRs and where
   each stands, their reviews, issues and agents; an epic's or a milestone's
@@ -125,25 +126,25 @@ longer have a card (Pull requests shows those PRs, with the decisions'
 notes and the outside contributors' slots) and are still served over the
 API. The rules for each are in [the dashboard](docs/dashboard.md).
 
-| ID           | Shows                                                                      |
-| ------------ | -------------------------------------------------------------------------- |
-| `decisions`  | Reviews with a ⚠️ or ❌ verdict, and what they leave to a human            |
-| `mergequeue` | The merge queue and auto-merge requests, with live timers                  |
-| `queue`      | ✅ PRs ready to merge                                                      |
-| `waiting`    | PRs waiting on their author: draft, CI failed, changes asked               |
-| `review`     | PRs waiting for a review                                                   |
-| `outside`    | Outside contributors' PRs: runs to approve, descriptions, review slots     |
-| `me`         | My queue: a summary of your work (counts by stage): Pulse's You tile       |
-| `builds`     | `main`'s CI, merge-queue runs, merged since the nightly, releases, runners |
-| `board`      | Open issues per Status of the project board                                |
-| `milestones` | Open milestones, and those closed in the last 30 days                      |
-| `epics`      | Open epics, with their sub-issues closed, open and in progress             |
-| `crashes`    | Crash reports by the triage's signature, and those waiting for it          |
-| `tasks`      | `TASKS.md` lines per section, and its `## Priority` items                  |
-| `activity`   | The last 50 merges, new issues and releases                                |
-| `work`       | Who works on what: agent tasks, their PRs, In progress issues (no epic)    |
-| `pulls`      | Pull requests: each open PR in its lane, slow and stuck, its Priority      |
-| `today`      | Today: your work by stage (yours: built for each signed-in user)           |
+| ID           | Shows                                                                                     |
+| ------------ | ----------------------------------------------------------------------------------------- |
+| `decisions`  | Reviews with a ⚠️ or ❌ verdict, and what they leave to a human                           |
+| `mergequeue` | The merge queue and auto-merge requests, with live timers                                 |
+| `queue`      | ✅ PRs ready to merge                                                                     |
+| `waiting`    | PRs waiting on their author: draft, CI failed, changes asked                              |
+| `review`     | PRs waiting for a review                                                                  |
+| `outside`    | Outside contributors' PRs: runs to approve, descriptions, review slots                    |
+| `me`         | My queue: a summary of your work (counts by stage): Pulse's You tile                      |
+| `builds`     | `main`'s CI, merge-queue runs, merged since the nightly, releases, runners                |
+| `board`      | Open issues per Status of the project board                                               |
+| `milestones` | Open milestones, and those closed in the last 30 days                                     |
+| `epics`      | Open epics, with their sub-issues closed, open and in progress                            |
+| `crashes`    | Crash reports by the triage's signature, and those waiting for it                         |
+| `tasks`      | `TASKS.md` lines per section, and its `## Priority` items                                 |
+| `activity`   | The last 50 merges, new issues and releases                                               |
+| `work`       | Who works on what: agent tasks, their PRs, In progress issues (no epic)                   |
+| `pulls`      | Pull requests: each open PR in its lane, slow and stuck, its Priority                     |
+| `today`      | Today: your work by stage, and what you did lately (yours: built for each signed-in user) |
 
 ## Deploy
 

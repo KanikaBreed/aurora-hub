@@ -4,14 +4,13 @@
 // drawn the same way.
 
 import { IconAlertTriangleFilled, IconListNumbers, IconSunHigh } from '@tabler/icons-react';
-import { useEffect } from 'react';
-import { PersonLink } from './PersonLink';
-import { openPriorities, RankTags } from './Priorities';
+import { type ReactNode, useEffect } from 'react';
+import { openPriorities } from './Priorities';
 import { useOpenPr } from './PrPanel';
 import { prPath } from './route';
-import { Ago } from './time';
 import { setPageTitle } from './title';
-import type { TodayGroup, TodayModel, TodaySession, WorkItem } from './types';
+import type { PrView, TodayGroup, TodayModel, TodaySession, WorkItem } from './types';
+import { prReason, reasonOf, Tag, WorkRow } from './WorkRow';
 import { focusText, useWidget } from './widgets';
 
 const HINTS: Record<TodayGroup['id'], string> = {
@@ -105,8 +104,8 @@ export function TodayPage() {
 }
 
 /**
- * Items of a person's work, one row each. `roles`: tag each with its hat
- * (several hats). `theirs`: someone else's work, said in the third person.
+ * Items of a person's work, one row each (WorkRow). `roles`: tag each with
+ * its hat (several hats). `theirs`: someone else's work, said so.
  */
 export function WorkList({
   items,
@@ -118,201 +117,122 @@ export function WorkList({
   theirs?: boolean;
 }) {
   return (
-    <ul className="prs">
+    <ul className="rows">
       {items.map((i) => (
-        <Item key={i.key} item={theirs ? { ...i, why: theirWhy(i) } : i} role={roles} />
+        <ItemRow key={i.key} item={i} roles={roles} theirs={theirs} />
       ))}
     </ul>
   );
 }
 
-/** The reasons the Hub words for the reader, for someone else's work. */
-const THEIR_WHY: Partial<Record<WorkItem['reason'], string>> = {
-  reviewing: 'reviewing it',
-  're-review': 'back for their re-review',
-  'next-review': 'next for them to review',
-  'with-author': 'they asked for changes',
-  'to-test': 'waiting for their test',
-  claimed: 'they claimed it',
-  session: 'a Claude session waits for them',
+/** Where a waiting session runs, and what it waits for. */
+function sessionDetail(s: TodaySession): string {
+  const what = { question: 'a question', permission: 'an approval', reply: 'a reply' } as const;
+  const place = `${s.task ?? 'main checkout'} · ${s.machine}`;
+  return s.waitingFor ? `${what[s.waitingFor]}, ${place}` : place;
+}
+
+/** The reasons whose words already say what the PR waits on. */
+const SAYS_IT: Partial<Record<WorkItem['reason'], string>> = {
+  'ci-failed': 'Red CI',
+  'changes-asked': 'Changes asked',
+  conflict: 'Conflicts with main',
+  'awaits-decision': 'Needs a decision',
+  decision: 'Needs a decision',
+  ready: 'Ready to merge',
+  'to-merge': 'Ready to merge',
 };
 
-function theirWhy(i: WorkItem): string {
-  return THEIR_WHY[i.reason] ?? i.why.replace(/\byou\b/g, 'them').replace(/\byour\b/g, 'their');
+/** What a PR in someone's work waits on, unless its reason says so; a conflict, whatever the reason. */
+function prDetail(pr: PrView, reason: WorkItem['reason']): string | null {
+  const state = prReason(pr)?.text ?? null;
+  const parts = [
+    state && state !== SAYS_IT[reason] && !(reason === 'merge-queue' && pr.queue.state) ? state : null,
+    pr.conflicting && reason !== 'conflict' && state !== 'Conflicts with main' ? 'needs a rebase' : null,
+  ];
+  return parts.filter(Boolean).join(' · ') || null;
 }
 
-const ageTone = (age: WorkItem['age']) =>
-  age === 'fresh' ? 'tone-muted' : age === 'slow' ? 'tone-amber' : 'tone-danger';
-
-/** The tags every row ends with: its hat, who it is about, what placed it, how long it has waited. */
-function Tail({ item, role }: { item: WorkItem; role: boolean }) {
-  return (
-    <>
-      {role ? <span className="tag tone-violet">{ROLE_NAME[item.role]}</span> : null}
-      {item.person ? <PersonLink login={item.person} /> : null}
-      {item.rank ? <RankTags why={item.rank} /> : null}
-      <span className={`ago age-${item.age}`}>
-        <Ago at={item.since} />
-      </span>
-    </>
-  );
-}
-
-function Item({ item, role }: { item: WorkItem; role: boolean }) {
-  if (item.pr) return <PrItem item={item} role={role} />;
-  if (item.session) return <SessionItem item={item} session={item.session} role={role} />;
-  if (item.milestone) {
-    const m = item.milestone;
-    return (
-      <li className={`pr today-item age-${item.age}`}>
-        <div className="pr-head">
-          {m.url ? (
-            <a className="pr-title" href={m.url} target="_blank" rel="noreferrer">
-              {m.title}
-            </a>
-          ) : (
-            <span className="pr-title">{m.title}</span>
-          )}
-        </div>
-        <div className="pr-meta">
-          <span className={`tag ${ageTone(item.age)}`}>{item.why}</span>
-          <Tail item={item} role={role} />
-        </div>
-      </li>
+function ItemRow({ item: i, roles, theirs }: { item: WorkItem; roles: boolean; theirs: boolean }) {
+  const reason = reasonOf(i, theirs);
+  const openPr = useOpenPr();
+  // At most two tags: the Priority, or the entry that placed it; then the hat when there are several.
+  const tags: ReactNode[] = [];
+  if (i.rank?.priority)
+    tags.push(
+      <Tag key="p" tone={i.rank.priority === 'Urgent' ? 'danger' : 'muted'} title="Board Priority">
+        {i.rank.priority}
+      </Tag>,
     );
-  }
-  if (!item.issue) {
-    // A reporter's task with commits and no PR.
-    const t = item.tasks[0];
-    return (
-      <li className={`pr today-item age-${item.age}`}>
-        <div className="pr-head">
-          <span className="pr-title">{t?.branch ?? t?.name}</span>
-        </div>
-        <div className="pr-meta">
-          {t ? (
-            <span className="muted" title="The PC it is on">
-              {t.machine}
-            </span>
-          ) : null}
-          <span className={`tag ${ageTone(item.age)}`}>{item.why}</span>
-          <Tail item={item} role={role} />
-        </div>
-      </li>
+  else if (i.rank?.label)
+    tags.push(
+      <Tag key="l" title={i.rank.review ? 'Placed by the PR review entry' : 'Placed by this label'}>
+        {i.rank.label}
+      </Tag>,
     );
-  }
-  const issue = item.issue;
-  return (
-    <li className={`pr today-item age-${item.age}`}>
-      <div className="pr-head">
-        <a className="pr-number" href={issue.url} target="_blank" rel="noreferrer">
-          #{issue.number}
-        </a>
-        <a className="pr-title" href={issue.url} target="_blank" rel="noreferrer" title={issue.title}>
-          {issue.title}
-        </a>
-      </div>
-      <div className="pr-meta">
-        <span className={`tag ${ageTone(item.age)}`}>{item.why}</span>
-        {item.why !== issue.status && issue.status ? (
-          <span className="tag tone-muted" title="Board column">
-            {issue.status}
-          </span>
-        ) : null}
-        {issue.prs.map((n) => (
-          <IssuePr key={n} number={n} />
-        ))}
-        <Tail item={item} role={role} />
-      </div>
-    </li>
-  );
-}
-
-/**
- * A Claude session waiting for you: the PR it works on when there is one (so
- * two sessions in the same checkout read apart), where it runs, what it waits
- * for and how long it has been going.
- */
-function SessionItem({ item, session, role }: { item: WorkItem; session: TodaySession; role: boolean }) {
-  const open = useOpenPr()(session.pr?.number ?? 0);
-  const place = session.task ?? 'main checkout';
-  const pr = session.pr;
-  return (
-    <li className={`pr today-item age-${item.age}`}>
-      <div className="pr-head">
-        {pr ? (
+  if (roles)
+    tags.push(
+      <Tag key="role" title="Which of your hats">
+        {ROLE_NAME[i.role]}
+      </Tag>,
+    );
+  // One detail: what the reason leaves out.
+  const pr = i.pr;
+  const sessionPr = i.session?.pr ?? null;
+  // A planner's items say what is wrong (no Priority, stuck on red CI…): their own words.
+  const detail: ReactNode =
+    i.relation === 'planner' ? (
+      i.why
+    ) : pr ? (
+      prDetail(pr, i.reason)
+    ) : i.session ? (
+      <>
+        {sessionDetail(i.session)}
+        {sessionPr ? (
           <>
-            {/* Not .pr-number: the PR itself may be an item of its own on this page. */}
-            <a className="session-pr" href={prPath(pr.number)} onClick={open} title="The PR it works on">
-              #{pr.number}
-            </a>
-            <a className="pr-title" href={prPath(pr.number)} onClick={open} title={pr.title}>
-              {pr.title}
+            {' · on '}
+            {/* The PR it works on, in its panel: not a row's number, the PR may be an item of its own. */}
+            <a href={sessionPr.number ? prPath(sessionPr.number) : undefined} onClick={openPr(sessionPr.number)}>
+              #{sessionPr.number}
             </a>
           </>
-        ) : (
-          <span className="pr-title">{place}</span>
-        )}
-      </div>
-      <div className="pr-meta">
-        {pr ? (
-          <span
-            className="muted"
-            title={session.task ? 'Its task (worktree)' : "Opened in the checkout, not a task's worktree"}
-          >
-            {place} ·
-          </span>
         ) : null}
-        <span className="muted" title="The PC it runs on">
-          {session.machine}
-        </span>
-        <span className={`tag ${ageTone(item.age)}`}>{item.why}</span>
-        {session.startedAt ? (
-          <span className="muted" title="How long the session has been open">
-            session open <Ago at={session.startedAt} />
-          </span>
-        ) : null}
-        <Tail item={item} role={role} />
-      </div>
-    </li>
-  );
-}
-
-function PrItem({ item, role }: { item: WorkItem; role: boolean }) {
-  const pr = item.pr;
-  const open = useOpenPr()(pr?.number ?? 0);
-  if (!pr) return null;
+      </>
+    ) : i.kind === 'task' ? (
+      `${i.tasks[0]?.machine ?? ''}${i.why === 'Open a PR?' ? '' : ` · ${i.why}`}`
+    ) : i.milestone ? (
+      i.why
+    ) : i.issue ? (
+      [
+        i.issue.status && i.issue.status !== reason.text ? i.issue.status : null,
+        i.issue.prs.length ? i.issue.prs.map((n) => `PR #${n}`).join(', ') : null,
+      ]
+        .filter(Boolean)
+        .join(' · ') || null
+    ) : null;
+  const title =
+    pr?.title ??
+    i.issue?.title ??
+    i.session?.pr?.title ??
+    i.milestone?.title ??
+    i.tasks[0]?.branch ??
+    i.tasks[0]?.name ??
+    '';
   return (
-    <li className={`pr status-${pr.status} today-item age-${item.age}`}>
-      <div className="pr-head">
-        <a className="pr-number" href={prPath(pr.number)} onClick={open}>
-          #{pr.number}
-        </a>
-        <a className="pr-title" href={prPath(pr.number)} onClick={open} title={pr.title}>
-          {pr.title}
-        </a>
-      </div>
-      <div className="pr-meta">
-        {pr.author && !item.person ? <PersonLink login={pr.author} /> : null}
-        <span className={`tag ${ageTone(item.age)}`}>{item.why}</span>
-        {pr.conflicting && item.reason !== 'conflict' ? <span className="tag tone-danger">needs rebase</span> : null}
-        {item.tasks.length ? (
-          <span className="tag tone-violet" title={item.tasks.map((t) => `${t.name} on ${t.machine}`).join(', ')}>
-            agent on it
-          </span>
-        ) : null}
-        <Tail item={item} role={role} />
-      </div>
-    </li>
-  );
-}
-
-/** An open PR that closes the issue, opening in the side panel. */
-function IssuePr({ number }: { number: number }) {
-  const open = useOpenPr()(number);
-  return (
-    <a className="tag tone-teal" href={prPath(number)} onClick={open} title={`PR #${number} closes it`}>
-      PR #{number}
-    </a>
+    <WorkRow
+      kind={i.kind}
+      prState={pr ? (pr.queue.state ? 'queue' : pr.draft ? 'draft' : 'open') : undefined}
+      title={i.session && !i.session.pr ? (i.session.task ?? 'main checkout') : title}
+      number={pr?.number ?? i.issue?.number ?? null}
+      url={pr?.url ?? i.issue?.url ?? i.milestone?.url ?? null}
+      rail={reason.tone ?? null}
+      reason={reason}
+      detail={detail}
+      tags={tags}
+      person={i.person ?? pr?.author ?? null}
+      since={i.since}
+      age={i.age}
+      sinceTitle="Waiting since"
+    />
   );
 }

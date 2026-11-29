@@ -242,6 +242,7 @@ a:hover {
 }
 
 .prs,
+.rows,
 .runs,
 .issues,
 .decisions {
@@ -258,6 +259,138 @@ a:hover {
 }
 .pr:hover {
   background: var(--surface-0);
+}
+
+/* The one row of every list (web/src/WorkRow.tsx, docs/design.md "The row"):
+   the rail is the state's colour, none when all is well. */
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-4) var(--sp-2) var(--sp-3);
+  border-left: 3px solid transparent;
+}
+.row + .row {
+  margin-top: var(--sp-half);
+}
+/* Set in, as the page is: every text colour reads on it. */
+.row:hover {
+  background: var(--surface-0);
+}
+.row.rail-danger {
+  border-left-color: var(--danger);
+}
+.row.rail-warn {
+  border-left-color: var(--warn);
+}
+.row.rail-amber {
+  border-left-color: var(--amber);
+}
+.row.rail-teal {
+  border-left-color: var(--teal);
+}
+.row.rail-violet {
+  border-left-color: var(--violet);
+}
+.row-main {
+  flex: 1;
+  min-width: 0;
+}
+.row-line {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.row-icon {
+  flex: none;
+  align-self: center;
+  color: var(--muted);
+}
+.row-title {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A row of less interest: its title steps back, still at 4.5:1. */
+.row.dim .row-title {
+  color: var(--muted);
+}
+.row-number {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--fs-13);
+  font-variant-numeric: tabular-nums;
+}
+.row-sub {
+  margin-top: var(--sp-half);
+  color: var(--muted);
+  font-size: var(--fs-13);
+}
+.row-reason {
+  flex: none;
+  font-weight: 600;
+}
+.row-detail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.row-end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.row-age {
+  min-width: 3ch;
+  color: var(--muted);
+  font-size: var(--fs-13);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.row-age.age-slow {
+  color: var(--amber);
+}
+.row-age.age-stuck {
+  color: var(--danger);
+}
+/* Whose it is: an initial, white on a dark colour of their own (5.3:1 at the worst hue), and the login. */
+.avatar {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-1);
+  color: var(--muted);
+  font-size: var(--fs-13);
+}
+.avatar:hover {
+  color: var(--violet-light);
+}
+.avatar-dot {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  color: var(--on-accent);
+  font-size: var(--fs-12);
+  font-weight: 600;
+}
+.row-title:focus-visible,
+.avatar:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 2px;
+}
+@media (max-width: 720px) {
+  /* A phone: the title keeps its room; one tag (the Priority, first), and the avatar without the login. */
+  .row-end .tag + .tag,
+  .avatar-login {
+    display: none;
+  }
 }
 .status-muted {
   border-left-color: var(--muted-dim);
@@ -306,9 +439,6 @@ a:hover {
 }
 .author {
   color: var(--muted-dim);
-}
-.outside-mark {
-  color: var(--teal);
 }
 .diff {
   font-variant-numeric: tabular-nums;
@@ -386,9 +516,6 @@ a:hover {
 }
 .muted {
   color: var(--muted-dim);
-}
-.pr.dim .pr-title {
-  color: var(--muted);
 }
 .runs {
   display: flex;
@@ -880,10 +1007,6 @@ fieldset.segmented {
 }
 .fetching {
   opacity: 0.6;
-}
-.board-items li.board-item {
-  display: block;
-  padding: var(--sp-1) var(--sp-4);
 }
 .epic-progress {
   display: inline-flex;
@@ -1875,16 +1998,6 @@ a.person-link:hover {
 /* On the page, not in a card: no card padding to line up with. */
 .today-focus {
   margin: 0 0 var(--sp-3);
-}
-/* An issue's PR, a tag that opens it. */
-.today-item a.tag {
-  text-decoration: none;
-}
-.today-item.age-slow {
-  border-left-color: var(--amber);
-}
-.today-item.age-stuck {
-  border-left-color: var(--danger);
 }
 
 /* What changed since your last visit (web/src/changes.tsx) */

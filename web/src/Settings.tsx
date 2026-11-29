@@ -37,9 +37,36 @@ function saveTheme(choice: ThemeChoice) {
     if (choice === 'system') localStorage.removeItem(THEME_KEY);
     else localStorage.setItem(THEME_KEY, choice);
   } catch {
-    // Storage blocked: the choice lasts until the page closes.
-    document.documentElement.dataset.theme =
+    // Storage blocked: the choice lasts until the page closes (theme.js keeps it).
+    const root = document.documentElement;
+    root.dataset.theme =
       choice === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : choice;
+    if (choice === 'system') delete root.dataset.themeChosen;
+    else root.dataset.themeChosen = '1';
+  }
+  dispatchEvent(new Event('hub-theme'));
+}
+
+type DensityChoice = 'comfortable' | 'compact';
+const DENSITY_KEY = 'hub-density';
+
+function savedDensity(): DensityChoice {
+  try {
+    return localStorage.getItem(DENSITY_KEY) === 'compact' ? 'compact' : 'comfortable';
+  } catch {
+    return 'comfortable';
+  }
+}
+
+/** Saves the choice; public/theme.js applies it, here and in the other tabs. */
+function saveDensity(choice: DensityChoice) {
+  try {
+    if (choice === 'comfortable') localStorage.removeItem(DENSITY_KEY);
+    else localStorage.setItem(DENSITY_KEY, choice);
+  } catch {
+    // Storage blocked: the choice lasts until the page closes (theme.js keeps it).
+    if (choice === 'compact') document.documentElement.dataset.density = 'compact';
+    else delete document.documentElement.dataset.density;
   }
   dispatchEvent(new Event('hub-theme'));
 }
@@ -87,6 +114,7 @@ export function Settings({ open, onClose }: { open: boolean; onClose: () => void
             </button>
           </header>
           <ThemePicker />
+          <DensityPicker />
           <Notifications />
           <Tokens />
           <Reporter />
@@ -120,6 +148,37 @@ function ThemePicker() {
               }}
             />
             {o.icon}
+            {o.label}
+          </label>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** How close together things are, on this device: the spacing steps of style.css. */
+function DensityPicker() {
+  const [choice, setChoice] = useState<DensityChoice>(savedDensity);
+  const options: { value: DensityChoice; label: string }[] = [
+    { value: 'comfortable', label: 'Comfortable' },
+    { value: 'compact', label: 'Compact' },
+  ];
+  return (
+    <section className="setting">
+      <h3 id="density-label">Density</h3>
+      <div className="segmented" role="radiogroup" aria-labelledby="density-label">
+        {options.map((o) => (
+          <label key={o.value} className={choice === o.value ? 'active' : ''}>
+            <input
+              type="radio"
+              name="density"
+              value={o.value}
+              checked={choice === o.value}
+              onChange={() => {
+                setChoice(o.value);
+                saveDensity(o.value);
+              }}
+            />
             {o.label}
           </label>
         ))}

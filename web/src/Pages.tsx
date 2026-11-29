@@ -95,7 +95,7 @@ function Shell({
   return (
     <main className="page">
       <header className="page-head">
-        <a className="icon-button" href="/" title="Back to the dashboard" onClick={follow('/')}>
+        <a className="icon-button" href="/" title="Back to your start page" onClick={follow('/')}>
           <IconArrowLeft size={16} />
         </a>
         <h2>{title}</h2>
@@ -113,8 +113,7 @@ function Shell({
 }
 
 /**
- * Whether a section is folded to its title: kept in this browser, as the
- * cards' layout is (layout.tsx). It keeps the count it was folded at, and
+ * Whether a section is folded to its title: kept in this browser. It keeps the count it was folded at, and
  * unfolds for good once the count rises past it: something new is worth
  * seeing, and stays in view once seen.
  */

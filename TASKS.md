@@ -31,8 +31,15 @@ role homes (8 to 11) need the engine and the shell; PR 13 can follow PR 3.
   - ⬜ Later: the phone layout at 720 px was not looked at.
 - 🟡 PR 5: one row for every list and a side panel for issues ([PR #72](https://github.com/Marakiinfinity/aurora-hub/pull/72), 2026-11-29; task `work-row-and-issue-panel`): `web/src/WorkRow.tsx` in Today, My queue, a person's page, the PR cards and the Board, a reason in words, at most two tags, an avatar, an age coloured only when slow or stuck; `GET /api/issues/:number` and its panel.
   - To check once deployed: an issue's panel on real issues (claims, QA, epics, merged PRs).
-  - ⬜ Later: the Reviews and Pull requests pages don't exist yet: they take the row in PR 6 and PR 14.
-- ⬜ PR 6: a sidebar with Me, Team and Project, and a page per card; the dashboard becomes Pulse, a Pull requests page replaces Ship (`/ship` redirects), a My machines page; every old URL still works.
+  - ⬜ Later: the Reviews and Pull requests pages don't exist yet: they take the row in PR 6c and PR 14.
+- 🟡 PR 6a: a sidebar with Me, Team and Project, and a page per card ([PR #73](https://github.com/Marakiinfinity/aurora-hub/pull/73), 2026-11-29; task `sidebar-and-pages`): `web/src/nav.ts` holds which pages each role is offered (`test/web/nav.test.ts`), read by the sidebar, the phone's tab bar and search; an icon rail under 1200 px; `/people`, `/builds`, `/board`, `/epics`, `/crashes`, `/tasks` and `/activity`; the old addresses unchanged.
+  - To check once deployed: each role's sidebar on the real teams (a QA alone, a contributor, a planner); the rail and the tab bar on the devices people use.
+  - ⬜ Later: the role switcher and a role-aware Me zone come with PR 8; My PRs and Reviews with PRs 7 and 14.
+  - ⬜ Later: the rail names its pages on hover only; a keyboard user tabbing through it sees no name.
+  - ⬜ Later: beside the sidebar the dashboard fits a column fewer (two at 1440 px); Pulse replaces it in PR 6b.
+  - ⬜ Later: the page's title in the bar repeats the heading under it on Today, Ship and the QA page.
+- ⬜ PR 6b: the dashboard becomes Pulse, fixed tiles, without the layout editor and the masonry.
+- ⬜ PR 6c: a Pull requests page replaces Ship and the five PR cards (`/ship` redirects there); a My machines page.
 - ⬜ PR 7: Today as a focus page: a next action card, stage sections, a Done today strip, role tags.
 - ⬜ PR 8: a home for each role: `/` by role, a Start page setting, a role-aware Me zone.
 - ⬜ PR 9: the Test bench for QA, each ready item naming its nightly or its release.

@@ -17,6 +17,8 @@ export interface NavPage {
   /** Unique; several entries may lead to one path (QA, for a QA and for a planner). */
   id: string;
   label: string;
+  /** On the phone's tab bar, where a long label would wrap. */
+  short?: string;
   path: string;
   zone: Zone;
   /** For search: what is on it. */
@@ -28,7 +30,7 @@ export interface NavPage {
   tab?: number;
   /** The dashboard cards it shows, for a page of cards. */
   cards?: string[];
-  /** Its cards list PRs the shared filter narrows (lens.tsx): the filter shows there. */
+  /** It lists PRs the shared filter narrows (lens.tsx): the filter shows there. */
   lens?: true;
 }
 
@@ -80,14 +82,17 @@ export const NAV: NavPage[] = [
     tab: 4,
   },
   {
-    id: 'ship',
-    label: 'Ship',
-    path: '/ship',
+    id: 'pulls',
+    label: 'Pull requests',
+    short: 'PRs',
+    path: '/pulls',
     zone: 'team',
-    hint: 'the PR pipeline, lane by lane',
+    // Ship's old name too: search finds it by either.
+    hint: "every open PR in the pipeline, as Ship's lanes had them: stuck, contributors', to decide",
     needs: 'prs',
     shows: any('dev', 'planner'),
     tab: 3,
+    lens: true,
   },
   {
     id: 'people',

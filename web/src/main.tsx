@@ -1,6 +1,6 @@
 import { IconFilter, IconRefresh } from '@tabler/icons-react';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
-import { type ReactNode, StrictMode, useEffect, useState } from 'react';
+import { type ReactNode, StrictMode, useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AccessPage } from './Access';
 import { Board, Tasks } from './browse';
@@ -44,6 +44,8 @@ import { ViewAsPage } from './ViewAsPage';
 import { useWidget } from './widgets';
 import { Work } from './work';
 import './style.css';
+import { paletteActions } from './actions';
+import { useKeyboard } from './keys';
 
 const WIDGETS: WidgetId[] = [
   'decisions',
@@ -97,6 +99,13 @@ function App() {
   const live = useLive(WIDGETS);
   const updated = useHubUpdated(live);
   const [settings, setSettings] = useState(false);
+  const [settingsAt, setSettingsAt] = useState<'keyboard' | null>(null);
+  const openSettings = useCallback((at: 'keyboard' | null = null) => {
+    setSettingsAt(at);
+    setSettings(true);
+  }, []);
+  const keyboardHelp = useCallback(() => openSettings('keyboard'), [openSettings]);
+  useKeyboard(keyboardHelp);
   const [lensOpen, setLensOpen] = useState(false);
   const lensText = useLensText();
   const { data: me, isError: meFailed } = useQuery<MeAnswer>({
@@ -144,7 +153,7 @@ function App() {
     // Priorities: a dev reads them, a planner edits them (docs/priorities.md).
     priorities: !!me && (roles.has('dev') || roles.has('planner')),
     planner: access?.from === 'planner',
-    onSettings: () => setSettings(true),
+    onSettings: () => openSettings(),
     switcher,
     path,
     start: known ? start : '/',
@@ -163,7 +172,7 @@ function App() {
           </span>
           <span className="spacer" />
           <ChangesChip />
-          <Search pages={searchPages} />
+          <Search pages={searchPages} actions={paletteActions(openSettings)} />
           {updated ? (
             <span className="update" role="status">
               The Hub was updated.
@@ -244,7 +253,11 @@ function App() {
       <TabBar {...shell} />
       <Settings
         open={settings}
-        onClose={() => setSettings(false)}
+        at={settingsAt}
+        onClose={() => {
+          setSettings(false);
+          setSettingsAt(null);
+        }}
         pages={searchPages.map((p) => ({ path: p.path, label: p.label }))}
         home={home}
       />

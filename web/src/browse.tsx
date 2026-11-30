@@ -1,11 +1,14 @@
-// Board and Tasks: pick a list, search it. The Hub does the filtering
-// (/api/board, /api/tasks); a push of the board or tasks widget means
-// something changed, and the open list is asked again.
+// Board and Tasks: pick a list, search it, in their filter bar
+// (FilterBar.tsx) and in the address (`?list=`, `?who=`, `?state=`,
+// `?section=`, `?q=`; the last choice in this browser while it has none).
+// The Hub does the filtering (/api/board, /api/tasks); a push of the board
+// or tasks widget means something changed, and the open list is asked again.
 
-import { IconLayoutKanbanFilled, IconListCheck, IconSearch } from '@tabler/icons-react';
+import { IconLayoutKanbanFilled, IconListCheck } from '@tabler/icons-react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useState } from 'react';
-import { signIn } from './route';
+import { FilterBar } from './FilterBar';
+import { setParams, signIn, useParam, useSearchString, VIEW_APPLIED } from './route';
 import type { BoardAnswer, BoardItem, TaskMarker, TasksAnswer } from './types';
 import { Tag, WorkRow } from './WorkRow';
 import { Card, InlineCode, loading, useWidget } from './widgets';
@@ -30,15 +33,54 @@ function useStored<T extends string>(key: string, initial: T): [T, (v: T) => voi
   return [value, set];
 }
 
-/** The search box's text, and the same text 250 ms after the last key. */
+/** The search box's text, and the search in the address (`?q=`), set 250 ms after the last key. */
 function useSearch(): [string, string, (v: string) => void] {
-  const [text, setText] = useState('');
-  const [settled, setSettled] = useState('');
+  const inUrl = useParam('q');
+  const [text, setText] = useState(inUrl);
+  // The search changed elsewhere (Back, a link): the box follows, not while typing.
   useEffect(() => {
-    const t = setTimeout(() => setSettled(text.trim()), 250);
+    setText((t) => (t.trim() === inUrl ? t : inUrl));
+  }, [inUrl]);
+  // A saved view: what was being typed and not applied yet goes, rather than land on top of it.
+  useEffect(() => {
+    const reset = () => setText(new URLSearchParams(location.search).get('q') ?? '');
+    addEventListener(VIEW_APPLIED, reset);
+    return () => removeEventListener(VIEW_APPLIED, reset);
+  }, []);
+  useEffect(() => {
+    if (text.trim() === inUrl) return;
+    const t = setTimeout(() => setParams({ q: text.trim() || null }), 250);
     return () => clearTimeout(t);
-  }, [text]);
-  return [text, settled, setText];
+  }, [text, inUrl]);
+  return [text, inUrl, setText];
+}
+
+/**
+ * A choice in the address (`?name=`). An address of its own (a link, a saved
+ * view) means the default where it says nothing; a bare page opens on the
+ * last choice made in this browser, written into the address so that what
+ * shows is what a link or a saved view gives back.
+ */
+function useChoice<T extends string>(name: string, key: string, initial: T): [T, (v: T) => void] {
+  const [stored, store] = useStored<T>(key, initial);
+  const search = useSearchString();
+  // Whether the page opened bare: read once, before any choice writes itself in.
+  const [bare] = useState(() => !location.search);
+  const param = new URLSearchParams(search).get(name);
+  // Until the choices are written in, a bare page shows the stored ones; an address that says
+  // something else and not this one means the default.
+  const value = (param || (bare && !search ? stored : initial)) as T;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, on a bare page.
+  useEffect(() => {
+    if (bare && stored !== initial) setParams({ [name]: stored });
+  }, []);
+  return [
+    value,
+    (v: T) => {
+      store(v);
+      setParams({ [name]: v === initial ? null : v });
+    },
+  ];
 }
 
 async function getJson<T>(url: string): Promise<T> {
@@ -48,34 +90,11 @@ async function getJson<T>(url: string): Promise<T> {
   return r.json();
 }
 
-function SearchBox({
-  value,
-  onChange,
-  placeholder,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  placeholder: string;
-}) {
-  return (
-    <div className="search">
-      <IconSearch size={15} />
-      <input
-        type="search"
-        aria-label={placeholder}
-        placeholder={placeholder}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-      />
-    </div>
-  );
-}
-
 export function Board() {
   // The per-user board widget changes when an issue does: the list follows it.
   const { data: widget } = useWidget<{ computedAt: string }>('board');
-  const [list, setList] = useStored<string>('hub-board-list', 'Triage');
-  const [mine, setMine] = useStored<'all' | 'mine'>('hub-board-mine', 'all');
+  const [list, setList] = useChoice<string>('list', 'hub-board-list', 'Triage');
+  const [mine, setMine] = useChoice<'all' | 'mine'>('who', 'hub-board-mine', 'all');
   const [text, q, setText] = useSearch();
   const { data, isFetching, error } = useQuery({
     queryKey: ['board', list, mine, q, widget?.computedAt],
@@ -85,11 +104,24 @@ export function Board() {
       ),
     placeholderData: keepPreviousData,
   });
+  // A list or a whose the address names wrong (an old link, a typo): the default, said plainly.
+  useEffect(() => {
+    if (data && !data.lists.some((l) => l.key === list)) setParams({ list: null });
+    if (mine !== 'all' && mine !== 'mine') setParams({ who: null });
+  }, [data, list, mine]);
 
   return (
     <Card title="Board" icon={<IconLayoutKanbanFilled size={18} />} tone="violet" count={data?.total}>
-      <div className="browse-bar">
-        <SearchBox value={text} onChange={setText} placeholder="Search issues, #number, label, person" />
+      <FilterBar
+        label="Filter the board"
+        text={text}
+        onText={setText}
+        placeholder="Search issues, #number, label, person"
+        views={data?.lists.map((l) => ({ id: l.key, label: l.label, count: l.count })) ?? []}
+        viewsLabel="Board list"
+        view={list}
+        onView={setList}
+      >
         <fieldset className="segmented small" aria-label="Whose issues">
           {(['all', 'mine'] as const).map((v) => (
             <label key={v} className={mine === v ? 'active' : ''}>
@@ -98,26 +130,12 @@ export function Board() {
             </label>
           ))}
         </fieldset>
-      </div>
+      </FilterBar>
       {error ? <p className="empty tone-danger">Could not load the board.</p> : null}
       {!data ? (
         loading
       ) : (
         <>
-          <div className="chips" role="tablist" aria-label="Board list">
-            {data.lists.map((l) => (
-              <button
-                key={l.key}
-                type="button"
-                role="tab"
-                aria-selected={list === l.key}
-                className={`chip${list === l.key ? ' active' : ''}${l.count ? '' : ' none'}`}
-                onClick={() => setList(l.key)}
-              >
-                {l.label} <b>{l.count}</b>
-              </button>
-            ))}
-          </div>
           {data.items.length ? (
             <ul className={`rows board-items${isFetching ? ' fetching' : ''}`}>
               {data.items.map((i) => (
@@ -192,17 +210,23 @@ const MARKERS: { key: string; label: string; title: string }[] = [
 
 export function Tasks() {
   const { data: widget } = useWidget<{ tasks: { fetchedAt: string | null } | null }>('tasks');
-  const [marker, setMarker] = useStored<string>('hub-tasks-marker', 'open');
-  const [section, setSection] = useStored<string>('hub-tasks-section', 'Priority');
+  const [marker, setMarker] = useChoice<string>('state', 'hub-tasks-marker', 'open');
+  const [section, setSection] = useChoice<string>('section', 'hub-tasks-section', 'Priority');
   const [text, q, setText] = useSearch();
   const { data, isFetching, error } = useQuery({
     queryKey: ['tasks', marker, section, q, widget?.tasks?.fetchedAt],
     queryFn: () =>
       getJson<TasksAnswer>(
-        `/api/tasks?marker=${encodeURIComponent(marker)}&section=${encodeURIComponent(section)}&q=${encodeURIComponent(q)}`,
+        `/api/tasks?marker=${encodeURIComponent(marker)}&section=${encodeURIComponent(section === 'all' ? '' : section)}&q=${encodeURIComponent(q)}`,
       ),
     placeholderData: keepPreviousData,
   });
+  // A state or a section the address names wrong: the default.
+  useEffect(() => {
+    if (!MARKERS.some((m) => m.key === marker)) setParams({ state: null });
+    if (data?.sections.length && section && section !== 'all' && !data.sections.some((x) => x.name === section))
+      setParams({ section: null });
+  }, [data, marker, section]);
   const counts = data?.markers;
   const count = (key: string) =>
     !counts
@@ -215,17 +239,25 @@ export function Tasks() {
 
   return (
     <Card title="Tasks" icon={<IconListCheck size={18} />} tone="violet" count={data?.total}>
-      <div className="browse-bar">
-        <SearchBox value={text} onChange={setText} placeholder="Search TASKS.md" />
+      <FilterBar
+        label="Filter the tasks"
+        text={text}
+        onText={setText}
+        placeholder="Search TASKS.md"
+        views={data ? MARKERS.map((m) => ({ id: m.key, label: m.label, title: m.title, count: count(m.key) })) : []}
+        viewsLabel="Task state"
+        view={marker}
+        onView={setMarker}
+      >
         <select aria-label="Section" value={section} onChange={(e) => setSection(e.target.value)}>
-          <option value="">All sections</option>
+          <option value="all">All sections</option>
           {data?.sections.map((s) => (
             <option key={s.name} value={s.name}>
               {s.name} ({s.open} open)
             </option>
           ))}
         </select>
-      </div>
+      </FilterBar>
       {error ? <p className="empty tone-danger">Could not load the tasks.</p> : null}
       {!data ? (
         loading
@@ -233,21 +265,6 @@ export function Tasks() {
         <p className="empty">TASKS.md isn't read yet.</p>
       ) : (
         <>
-          <div className="chips" role="tablist" aria-label="Task state">
-            {MARKERS.map((m) => (
-              <button
-                key={m.key}
-                type="button"
-                role="tab"
-                title={m.title}
-                aria-selected={marker === m.key}
-                className={`chip${marker === m.key ? ' active' : ''}${count(m.key) ? '' : ' none'}`}
-                onClick={() => setMarker(m.key)}
-              >
-                {m.label} <b>{count(m.key)}</b>
-              </button>
-            ))}
-          </div>
           {data.items.length ? (
             <ul className={`task-lines${isFetching ? ' fetching' : ''}`}>
               {data.items.map((t) => (
@@ -261,7 +278,7 @@ export function Tasks() {
                     <InlineCode text={t.text} />
                   </span>
                   <a className="ago" href={`${data.fileUrl}#L${t.line}`} target="_blank" rel="noreferrer">
-                    {section ? `L${t.line}` : t.section}
+                    {section && section !== 'all' ? `L${t.line}` : t.section}
                   </a>
                 </li>
               ))}

@@ -148,8 +148,8 @@ function App() {
     actOn,
     live,
     login: me?.login,
-    // Priorities: a dev reads them, a planner edits them (docs/priorities.md).
-    priorities: !!me && (roles.has('dev') || roles.has('planner')),
+    // The Priorities are the planners' alone (the owner's decision, docs/priorities.md).
+    priorities: roles.has('planner'),
     planner: access?.from === 'planner',
     onSettings: () => openSettings(),
     switcher,

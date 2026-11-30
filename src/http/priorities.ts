@@ -1,11 +1,11 @@
 // My queue's priorities: the profiles, the team focus and each person's
-// profile. Everyone signed in can read them and preview an order; the
-// planners (hub.config.yaml `planners`) set everything else: the shared
-// profiles, the team focus, and each person's profile and own labels.
-// Nothing here reaches GitHub.
+// profile. The planners' alone (hub.config.yaml `planners`; the owner's
+// decision): they read them, preview an order and set everything: the
+// shared profiles, the team focus, and each person's profile and own
+// labels. Anyone else is refused. Nothing here reaches GitHub.
 //
-//   GET    /api/priorities                 → profiles, choices, members, history, known labels
-//   POST   /api/priorities/preview {entries, teamEntries?} → the order a profile gives, the team focus after it
+//   GET    /api/priorities                 → profiles, choices, members, history, known labels  (planners)
+//   POST   /api/priorities/preview {entries, teamEntries?} → the order a profile gives, the team focus after it  (planners)
 //   POST   /api/priorities/profiles {name, description, entries}  (planners)
 //   PUT    /api/priorities/profiles/:id {…}                         (planners)
 //   DELETE /api/priorities/profiles/:id                             (planners)
@@ -87,11 +87,16 @@ export async function registerPriorities(app: FastifyInstance, o: PrioritiesOpti
     if (!isPlanner(req)) return reply.code(403).send({ error: 'only a planner can change this' });
   };
   const plannerWrite = { preHandler: [sameOrigin, app.requireSession, plannerOnly, noStore] };
+  // The owner's decision: the priority system (profiles, who has which, the history) is the planners' alone.
+  const plannerSees = async (req: FastifyRequest, reply: FastifyReply) => {
+    if (!isPlanner(req)) return reply.code(403).send({ error: 'the Priorities are for the planners' });
+  };
+  const plannerRead = { preHandler: [app.requireUser, noStore, plannerSees] };
   const changed = () => o.widgets.schedule();
   const profileId = (v: unknown): number | null | undefined =>
     v === null ? null : Number.isSafeInteger(v) && (v as number) > 0 ? (v as number) : undefined;
 
-  app.get('/api/priorities', { preHandler: [app.requireUser, noStore] }, async (req): Promise<PrioritiesAnswer> => {
+  app.get('/api/priorities', plannerRead, async (req): Promise<PrioritiesAnswer> => {
     const me = user(req).login.toLowerCase();
     const choice = await loadQueueChoice(o.db);
     // The labels of what they see only.
@@ -128,7 +133,7 @@ export async function registerPriorities(app: FastifyInstance, o: PrioritiesOpti
     };
   });
 
-  app.post('/api/priorities/preview', { preHandler: [app.requireUser, noStore] }, async (req, reply) => {
+  app.post('/api/priorities/preview', plannerRead, async (req, reply) => {
     const body = (req.body ?? {}) as { entries?: unknown; teamEntries?: unknown };
     const entries = cleanEntries(body.entries);
     const team = cleanEntries(body.teamEntries ?? []);

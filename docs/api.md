@@ -124,7 +124,10 @@ the latest snapshot and the rows it doesn't hold:
   `role`, `why`, `since` and `age`, and `counts` by stage; the
   [engine](dashboard.md#your-work-one-engine)), `epics`, `work` (their agent
   tasks and sessions, or null), `merged` (their latest 10) and `lastActive`
-  (their own last commit, review or report). Any login GitHub allows;
+  (their own last commit, review or report). A reader who is neither a
+  planner nor that person gets `myWork` without
+  [the priorities](priorities.md): no profile in `focus` but the team's, no
+  entry in each `rank` but the board's Priority, nothing `limited`. Any login GitHub allows;
   someone with nothing open gets empty lists. A login GitHub wouldn't allow
   is a 400.
 - `GET /api/epics/:number`: `epic`, `open` (its open sub-issues by board
@@ -241,8 +244,8 @@ a 503 with `Retry-After` ([sign-in](github-app.md#sign-in)). At most 20 per pers
 
 | Request                                          | Returns                                                                         | Token |
 | ------------------------------------------------ | ------------------------------------------------------------------------------- | ----- |
-| `GET /api/priorities`                            | Queue profiles, team focus, your pick, people, history                          | read  |
-| `POST /api/priorities/preview`                   | `{"entries":[…],"teamEntries":[…]}` → `{up, limited}`, the order they give      | read  |
+| `GET /api/priorities`                            | Queue profiles, team focus, your pick, people, history: planners                | read  |
+| `POST /api/priorities/preview`                   | `{"entries":[…],"teamEntries":[…]}` → `{up, limited}`, the order: planners      | read  |
 | `PUT /api/priorities/pick`                       | `{"profileId":n\|null,"login":…}`: someone's profile: planners                  | no    |
 | `PUT /api/priorities/mine`                       | `{"entries":[…],"login":…}`: someone's own labels, made their profile: planners | no    |
 | `DELETE /api/priorities/mine?login=`             | Drops someone's own labels: planners                                            | no    |

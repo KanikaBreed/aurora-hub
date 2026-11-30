@@ -45,10 +45,12 @@ import type {
   SessionUser,
   TheirIssue,
 } from './types';
+import { useViewAs, viewedPath } from './viewAs';
 import { YourPrs, YourSide } from './YourPrs';
 
-/** A page's data; refreshed every minute and when the Hub pushes a change (live.ts). */
-function usePage<T>(path: string) {
+/** A page's data; refreshed every minute and when the Hub pushes a change (live.ts); someone's under View as. */
+function usePage<T>(own: string) {
+  const path = viewedPath(useViewAs(), own);
   return useQuery<T>({
     queryKey: ['page', path],
     staleTime: 10_000,
@@ -582,7 +584,9 @@ export function QaPage() {
   const { data, error } = usePage<QaPageModel & { bench?: BenchModel }>('/api/qa');
   const { data: me } = useQuery<SessionUser>({ queryKey: ['me'], enabled: false });
   const [tab, setTab] = useState<'mine' | 'team' | null>(null);
-  const isQa = !!me?.roles.includes('qa');
+  // Under View as, the person's roles choose the tab, not the planner's.
+  const viewed = useViewAs();
+  const isQa = !!(viewed?.roles ?? me?.roles)?.includes('qa');
   const shown = tab ?? (isQa ? 'mine' : 'team');
   // One QA's issues only: their row's filter button.
   const [who, setWho] = useState<string | null>(null);
@@ -742,12 +746,15 @@ function OfferedRow({
   i,
   planner,
   busy,
+  readOnly,
   onClaim,
   onWithdraw,
 }: {
   i: OfferedIssue;
   planner: boolean;
   busy: boolean;
+  /** Under View as: no Claim, no Withdraw (they would be the planner's). */
+  readOnly?: boolean;
   onClaim: () => void;
   onWithdraw: () => void;
 }) {
@@ -771,12 +778,13 @@ function OfferedRow({
         ))}
         <OfferedWhy i={i} />
         <span className="spacer" />
-        {planner ? (
+        {readOnly ? null : planner ? (
           i.why.from === 'planner' ? (
             <button
               type="button"
               className="button"
               aria-label={`Withdraw #${i.number}`}
+              data-writes=""
               disabled={busy}
               onClick={onWithdraw}
             >
@@ -788,6 +796,7 @@ function OfferedRow({
             type="button"
             className="button primary"
             aria-label={`Claim #${i.number}`}
+            data-writes=""
             disabled={busy}
             onClick={onClaim}
           >
@@ -847,6 +856,7 @@ function TheirRows({
                   type="button"
                   className="button"
                   aria-label={`${release.label} #${i.number}`}
+                  data-writes=""
                   disabled={release.busy}
                   onClick={() => release.onRelease(i.number)}
                 >
@@ -883,7 +893,7 @@ function OfferForm({
     setN('');
   };
   return (
-    <form className="token-form" onSubmit={submit}>
+    <form className="token-form" onSubmit={submit} data-writes="">
       <select
         className="field"
         aria-label={`An issue to offer ${login}`}
@@ -921,6 +931,8 @@ export function ContributePage() {
   });
   const offerPath = (n: number, login: string) => `${CONTRIBUTE}/offers/${n}/${encodeURIComponent(login)}`;
   const claimPath = (n: number) => `${CONTRIBUTE}/claims/${n}`;
+  // Under View as the page is read only: nothing claimed, released or offered as the planner.
+  const readOnly = !!useViewAs();
   const release = (label: string) => ({
     label,
     busy: change.isPending,
@@ -931,6 +943,7 @@ export function ContributePage() {
       <ul className="prs">
         {p.offered.map((i) => (
           <OfferedRow
+            readOnly={readOnly}
             key={i.number}
             i={i}
             planner={planner}
@@ -967,19 +980,21 @@ export function ContributePage() {
               data.people.map((p) => (
                 <Section key={p.login} title={p.login} count={p.offered.length + p.claimed.length}>
                   {offered(p, true)}
-                  <OfferForm
-                    login={p.login}
-                    offerable={data.offerable}
-                    taken={new Set(p.offered.filter((i) => i.why.from === 'planner').map((i) => i.number))}
-                    busy={change.isPending}
-                    onOffer={(n) => change.mutate({ path: offerPath(n, p.login), method: 'PUT' })}
-                  />
+                  {readOnly ? null : (
+                    <OfferForm
+                      login={p.login}
+                      offerable={data.offerable}
+                      taken={new Set(p.offered.filter((i) => i.why.from === 'planner').map((i) => i.number))}
+                      busy={change.isPending}
+                      onOffer={(n) => change.mutate({ path: offerPath(n, p.login), method: 'PUT' })}
+                    />
+                  )}
                   {p.claimed.length ? (
                     <>
                       <h3>
                         Claimed <span className="muted">{p.claimed.length}</span>
                       </h3>
-                      <TheirRows items={p.claimed} release={release('Release')} />
+                      <TheirRows items={p.claimed} release={readOnly ? undefined : release('Release')} />
                     </>
                   ) : null}
                   {p.theirs.length ? (
@@ -1034,7 +1049,7 @@ export function ContributePage() {
                     </Section>
                     <Section title="Claimed by you" count={p.claimed.length}>
                       {p.claimed.length ? (
-                        <TheirRows items={p.claimed} release={release('Never mind')} />
+                        <TheirRows items={p.claimed} release={readOnly ? undefined : release('Never mind')} />
                       ) : (
                         <p className="empty">Nothing claimed yet.</p>
                       )}

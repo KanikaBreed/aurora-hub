@@ -40,6 +40,7 @@ import { TodayPage } from './Today';
 import { setActCount, setPageTitle } from './title';
 import type { Access, MeModel, SessionUser, WidgetId } from './types';
 import { useHubUpdated } from './update';
+import { ViewAsPage } from './ViewAsPage';
 import { useWidget } from './widgets';
 import { Work } from './work';
 import './style.css';
@@ -119,7 +120,8 @@ function App() {
   const tabs = known ? tabsFor(roles, access) : [];
   const searchPages = known ? searchFor(roles, access) : [];
   const path = usePath();
-  const here: NavPage | undefined = navAt(path, offered);
+  // View as belongs to the Control room: its entry is marked there.
+  const here: NavPage | undefined = navAt(route.page === 'view-as' ? '/plan' : path, offered);
   // Your Act now count: on Today's entry, where it is counted (else the first of Me: a QA's bench, a
   // contributor's Contribute), the tab title and the app's icon.
   const actOn = (offered.find((p) => p.id === 'today') ?? offered.find((p) => p.zone === 'me'))?.id;
@@ -154,7 +156,7 @@ function App() {
       </aside>
       <div className="content">
         <header className="bar">
-          <h1>{here?.label ?? 'Aurora Hub'}</h1>
+          <h1>{route.page === 'view-as' ? 'View as' : (here?.label ?? 'Aurora Hub')}</h1>
           {/* On a phone the sidebar is in the menu: the live dot stays in sight here. */}
           <span className={`bar-live live-${live}`} title={liveText(live)}>
             <span className="visually-hidden">{liveText(live)}</span>
@@ -223,6 +225,8 @@ function App() {
           <PrioritiesPage />
         ) : route.page === 'access' ? (
           <AccessPage />
+        ) : route.page === 'view-as' ? (
+          <ViewAsPage key={route.login} login={route.login} />
         ) : route.page === 'cards' ? (
           <CardPage path={route.path} cards={cards} />
         ) : route.page === 'person' ? (

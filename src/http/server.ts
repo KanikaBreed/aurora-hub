@@ -20,6 +20,7 @@ import { registerPlan } from './plan.js';
 import { registerPriorities } from './priorities.js';
 import { registerSearch } from './search.js';
 import { registerStatus } from './status.js';
+import { viewAsOf } from './viewer.js';
 import { registerWeb } from './web.js';
 
 export interface ServerDeps {
@@ -95,6 +96,7 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
 
   // The People lists (Priorities, Access): the teams' members and the people listed by login.
   const members = membersWithHubPeople(deps.db, deps.teamMembers);
+  const viewAs = viewAsOf({ planners: deps.planners ?? [], teamMembers: members });
 
   // Encapsulated: its raw-body parser applies to the webhook route only.
   const web = deps.webRoot ? await registerWeb(app, deps.webRoot) : null;
@@ -150,6 +152,7 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
     });
     await registerApi(app, {
       db: deps.db,
+      viewAs,
       repo: deps.repo ?? { owner: 'Aurora-Viewer', name: 'Aurora-Viewer' },
       bots: deps.bots ?? [],
       widgets: deps.widgets,
@@ -159,6 +162,7 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
     });
     await registerPages(app, {
       db: deps.db,
+      viewAs,
       repo: deps.repo ?? { owner: 'Aurora-Viewer', name: 'Aurora-Viewer' },
       bots: deps.bots ?? [],
       widgets: deps.widgets,
@@ -166,12 +170,13 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
     });
     await registerContribute(app, {
       db: deps.db,
+      viewAs,
       widgets: deps.widgets,
       publicUrl: deps.auth?.publicUrl ?? 'http://localhost:8080',
       planners: deps.planners ?? [],
       teamMembers: members,
     });
-    await registerPlan(app, { widgets: deps.widgets, planners: deps.planners ?? [], teamMembers: members });
+    await registerPlan(app, { widgets: deps.widgets, planners: deps.planners ?? [], teamMembers: members, viewAs });
     await registerPriorities(app, {
       db: deps.db,
       widgets: deps.widgets,

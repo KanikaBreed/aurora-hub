@@ -31,7 +31,7 @@ const app = await buildServer({
   webhookSecret: E2E_SECRET,
   // The stand-in user may edit My queue's priorities.
   planners: PLANNERS,
-  // A teammate who hasn't signed in, for People; the QAs of the QA issues.
+  // A teammate for People (homes.spec.ts signs them in, a dev alone); the QAs of the QA issues.
   teamMembers: async () => [
     ...['tester', 'someone'].map((login) => ({ login, roles: ['dev'] })),
     ...QAS.map((login) => ({ login, roles: ['qa'] })),
@@ -65,7 +65,10 @@ const app = await buildServer({
           ? { id: 2 + QAS.indexOf(code), login: code, name: null, avatarUrl: null }
           : code === CONTRIBUTOR.login
             ? { ...CONTRIBUTOR, name: null, avatarUrl: null }
-            : { id: 1, login: 'tester', name: 'Tester', avatarUrl: null },
+            : // A dev and nothing else (the tester is a planner too), for the homes by role.
+              code === 'someone'
+              ? { id: 20, login: 'someone', name: null, avatarUrl: null }
+              : { id: 1, login: 'tester', name: 'Tester', avatarUrl: null },
     },
     // The contributor is on no team: only the planners' list lets them in.
     isMember: async (login) =>

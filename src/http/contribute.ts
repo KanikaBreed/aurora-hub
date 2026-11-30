@@ -12,6 +12,7 @@
 // and every page whose access it changes is sent its widgets again
 // (src/widgets/service.ts).
 
+import { and, eq, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { GITHUB_LOGIN, isContributor, offeredIn } from '../access/access.js';
 import type {} from '../auth/routes.js';
@@ -19,9 +20,11 @@ import type { SessionUser } from '../auth/sessions.js';
 import type { TeamMember } from '../auth/team.js';
 import { claimIssue, offerIssue, releaseClaim, withdrawOffer } from '../contribute/store.js';
 import type { Db } from '../db/client.js';
+import { pullRequests } from '../db/schema.js';
 import { buildContribute, type ContributeModel } from '../widgets/contribute.js';
 import { isEpic } from '../widgets/epics.js';
 import type { WidgetService } from '../widgets/service.js';
+import { findRepoId } from '../widgets/snapshot.js';
 import { viewerOf } from './viewer.js';
 
 export interface ContributeOptions {
@@ -57,7 +60,10 @@ export async function registerContribute(app: FastifyInstance, o: ContributeOpti
   app.get('/api/contribute', { preHandler: [app.requireUser, noStore] }, async (req): Promise<ContributeModel> => {
     if (!isPlanner(req)) {
       const { snap } = await o.widgets.view(viewerOf(req));
-      return buildContribute(snap, { login: user(req).login, roles: user(req).roles, planner: false });
+      const model = buildContribute(snap, { login: user(req).login, roles: user(req).roles, planner: false });
+      // GitHub didn't call them a contributor yet: a merged PR of theirs the Hub has, then.
+      if (model.yours && !model.yours.merged) model.yours.merged = await hasMerged(user(req).login, snap.repo);
+      return model;
     }
     // The sign-in teams' members and the listed logins, with their roles now: not
     // the roles of a last sign-in, which stay after someone is taken off.
@@ -74,6 +80,24 @@ export async function registerContribute(app: FastifyInstance, o: ContributeOpti
       contributors,
     );
   });
+
+  /** A merged PR of theirs in the repository, among those the Hub has (its sync keeps the latest, and every merge since). */
+  const hasMerged = async (login: string, repo: { owner: string; name: string } | null): Promise<boolean> => {
+    const id = repo ? await findRepoId(o.db, repo.owner, repo.name) : null;
+    if (id == null) return false;
+    const [row] = await o.db
+      .select({ n: pullRequests.number })
+      .from(pullRequests)
+      .where(
+        and(
+          eq(pullRequests.repoId, id),
+          eq(pullRequests.state, 'merged'),
+          sql`lower(${pullRequests.authorLogin}) = ${login.toLowerCase()}`,
+        ),
+      )
+      .limit(1);
+    return !!row;
+  };
 
   /** The open issue `n` can be offered: on the board, nobody assigned or claiming it, not an epic; or why not. */
   const offerable = async (n: number): Promise<string | null> => {

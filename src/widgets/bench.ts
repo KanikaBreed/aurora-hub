@@ -1,0 +1,160 @@
+// A QA's Test bench (the QA page's Mine tab, GET /api/qa): the issues given
+// to them (the board's QA field naming them, the `qa-assigned` label), each
+// with the PR that fixes it and the builds that carry the fix
+// (src/domain/builds.ts, by time). Ready to test: To test, as Today has it,
+// with the fix in a published build (or no PR to wait for). Not in a build
+// yet: the fix merged after the latest builds. Coming their way: the fix
+// still open, or none yet. Beside them, the latest builds to download and
+// the crashes since the nightly. Pure, for the tests: built from the
+// snapshot their access scopes, with the fixes and releases the route reads
+// (the fixes only as what is shown here: src/access/access.ts fixesGiven).
+
+import { buildsOf, latestBuilds } from '../domain/builds.js';
+import { hasQaLabel } from '../domain/qa.js';
+import { buildCrashes } from './crashes.js';
+import { isEpic } from './epics.js';
+import type { Snapshot } from './model.js';
+import { TO_TEST } from './my-work.js';
+import type { SnapshotRelease } from './phase2.js';
+
+/** A PR that closes an issue given to them, as the route read it: what a fix needs to be placed. */
+export interface BenchFix {
+  number: number;
+  title: string;
+  url: string;
+  /** Null while it is open. */
+  mergedAt: string | null;
+  createdAt: string | null;
+  closesIssues: number[];
+}
+
+export interface BenchBuild {
+  tag: string;
+  name: string | null;
+  url: string | null;
+  publishedAt: string | null;
+}
+
+export interface BenchItem {
+  number: number;
+  title: string;
+  url: string;
+  status: string | null;
+  /** Since when it has waited: its column's change, else its last update. */
+  since: string | null;
+  /** The PR that fixes it: the latest merged one, else an open one; null when none closes it. */
+  fix: { number: number; title: string; url: string; mergedAt: string | null } | null;
+  nightly: BenchBuild | null;
+  stable: BenchBuild | null;
+  epic: string | null;
+}
+
+export interface BenchModel {
+  login: string;
+  /** To test, the fix in a published build (or no PR to wait for), the longest waiting first. */
+  ready: BenchItem[];
+  /** The fix merged after the latest nightly, the latest merged first. */
+  notInBuild: BenchItem[];
+  /** Given to them, the fix still open or none yet. */
+  coming: BenchItem[];
+  latest: {
+    nightly: (BenchBuild & { assets: { name: string; url: string | null }[] }) | null;
+    stable: (BenchBuild & { assets: { name: string; url: string | null }[] }) | null;
+    /** How many of their ready fixes the latest nightly carries. */
+    inNightly: number;
+  };
+  /** Crash signatures reported since the latest nightly (the last week with none), the most reported first. */
+  crashes: { signature: string; title: string; url: string; reports: number; isNew: boolean }[];
+}
+
+const same = (a: string | null | undefined, b: string) => a?.toLowerCase() === b.toLowerCase();
+const build = (r: SnapshotRelease | null): BenchBuild | null =>
+  r ? { tag: r.tag, name: r.name, url: r.url, publishedAt: r.publishedAt } : null;
+const withAssets = (r: SnapshotRelease | null) =>
+  r ? { ...(build(r) as BenchBuild), assets: r.assets.map((a) => ({ name: a.name, url: a.url })) } : null;
+
+export function buildBench(
+  login: string,
+  snap: Snapshot,
+  fixes: readonly BenchFix[],
+  releases: readonly SnapshotRelease[],
+  now: Date,
+): BenchModel {
+  const latest = latestBuilds(releases);
+  const epics = new Map(snap.board.filter(isEpic).map((b) => [b.number, b.title]));
+  const ready: BenchItem[] = [];
+  const notInBuild: BenchItem[] = [];
+  const coming: BenchItem[] = [];
+  const newest = (list: BenchFix[], at: (f: BenchFix) => string) => list.sort((x, y) => at(y).localeCompare(at(x)))[0];
+  for (const b of snap.board) {
+    if (!same(b.qa, login) || !hasQaLabel(b.labels) || isEpic(b)) continue;
+    // To test, as Today has it: in Waiting Review, not commented on by them since it got there.
+    const answered = !!b.qaCommentedAt && !!b.statusSince && Date.parse(b.qaCommentedAt) > Date.parse(b.statusSince);
+    const toTest = b.boardStatus === TO_TEST && !answered;
+    const closing = fixes.filter((f) => f.closesIssues.includes(b.number));
+    const merged = newest(
+      closing.filter((f) => f.mergedAt),
+      (f) => f.mergedAt ?? '',
+    );
+    const open = newest(
+      closing.filter((f) => !f.mergedAt),
+      (f) => f.createdAt ?? '',
+    );
+    // A fix opened after the last one merged (the issue came back): that is the one to wait for.
+    const fix = open && (!merged || (open.createdAt ?? '') > (merged.mergedAt ?? '')) ? open : (merged ?? null);
+    const builds = fix?.mergedAt ? buildsOf(fix.mergedAt, releases) : { nightly: null, stable: null };
+    const item: BenchItem = {
+      number: b.number,
+      title: b.title,
+      url: b.url,
+      status: b.boardStatus,
+      since: b.statusSince ?? b.updatedAt ?? b.createdAt ?? null,
+      fix: fix ? { number: fix.number, title: fix.title, url: fix.url, mergedAt: fix.mergedAt } : null,
+      nightly: build(builds.nightly),
+      stable: build(builds.stable),
+      epic: b.parentNumber != null ? (epics.get(b.parentNumber) ?? null) : null,
+    };
+    // Answered by them in Waiting Review: their part done, nothing to show.
+    if (answered) continue;
+    if (fix && !fix.mergedAt) coming.push(item);
+    // Merged after the latest builds: the next one brings it, by itself.
+    else if (fix && !builds.nightly && !builds.stable) notInBuild.push(item);
+    else if (toTest) ready.push(item);
+    // In a build, or no PR, and not in Waiting Review yet: still to come, unless done.
+    else if (b.boardStatus !== 'Done') coming.push(item);
+  }
+  const bySince = (a: BenchItem, b: BenchItem) => (a.since ?? '').localeCompare(b.since ?? '') || a.number - b.number;
+  ready.sort(bySince);
+  coming.sort(bySince);
+  notInBuild.sort((a, b) => (b.fix?.mergedAt ?? '').localeCompare(a.fix?.mergedAt ?? ''));
+
+  // Crashes since the nightly: what to look out for on it.
+  const after = latest.nightly?.publishedAt ?? new Date(now.getTime() - 7 * 86_400_000).toISOString();
+  const crashes = buildCrashes(snap.crashes ?? [], now)
+    .groups.filter((g) => g.last && g.last >= after)
+    .sort((a, b) => b.reports - a.reports)
+    .map((g) => ({
+      signature: g.signature,
+      title: g.reference.title,
+      url: g.reference.url,
+      reports: g.reports,
+      isNew: !!g.first && g.first >= after,
+    }))
+    .slice(0, 5);
+
+  return {
+    login,
+    ready,
+    notInBuild,
+    coming,
+    latest: {
+      nightly: withAssets(latest.nightly),
+      stable: withAssets(latest.stable),
+      // Every fix merged before it: a nightly carries what came before it too.
+      inNightly: ready.filter(
+        (i) => !!i.fix?.mergedAt && !!latest.nightly?.publishedAt && i.fix.mergedAt < latest.nightly.publishedAt,
+      ).length,
+    },
+    crashes,
+  };
+}

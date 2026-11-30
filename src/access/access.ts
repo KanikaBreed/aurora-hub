@@ -329,3 +329,25 @@ export function scopeSnapshot(snap: Snapshot, v: Visibility): Snapshot {
     },
   };
 }
+
+/**
+ * The issues given to `login` to test: the board's QA field naming them and
+ * the QA label (src/domain/qa.ts), whatever their QA level (a lead who sees
+ * all QA work is given only their own).
+ */
+export function givenToTest(
+  login: string,
+  board: readonly { number: number; qa?: string | null; labels: string[] }[],
+): Set<number> {
+  return new Set(board.filter((b) => same(b.qa, login) && hasQaLabel(b.labels)).map((b) => b.number));
+}
+
+/**
+ * Whether a PR is the fix of an issue given to them to test. It is shown to
+ * them on their Test bench, whatever their PR level, but only as what the
+ * bench needs (number, title, state, merged at): not through `Visibility.pr`,
+ * so its description, CI, reviews and comments stay behind their PR level.
+ */
+export function fixesGiven(p: { closesIssues?: number[] }, given: ReadonlySet<number>): boolean {
+  return (p.closesIssues ?? []).some((n) => given.has(n));
+}

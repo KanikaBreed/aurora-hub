@@ -138,7 +138,13 @@ What each kind holds:
   milestone's page, Today's issues, opened issues in Activity, the issues a
   PR closes. Crash reports and opened issues follow the open issues the
   rule shows: with only some issues, closed ones and bots' are left out.
-- **QA**: the QA page, Today's To test, an issue's QA on the board.
+- **QA**: the QA page and its Test bench, Today's To test, an issue's QA on
+  the board. On their Test bench, a QA sees the PRs that close an issue
+  given to them (the board's QA field naming them, with the `qa-assigned`
+  label), whatever their PRs level, but only as the bench shows them:
+  number, title, link, open or merged and when. Their description, CI,
+  reviews and comments, and the PR anywhere else, still follow their PRs
+  level. A QA lead who sees all QA work gets this only for their own.
 
 Milestones (their counts), releases, CI, the runners, `TASKS.md` and the
 reporters' tasks (Work in progress: each person's task, branch and last

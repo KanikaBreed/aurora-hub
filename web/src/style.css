@@ -1211,7 +1211,7 @@ fieldset.segmented {
   font-variant-numeric: tabular-nums;
 }
 
-/* Priorities: the reasons under a queued row, My queue's focus line, the window. */
+/* Priorities: the reasons under a queued row, My queue's focus line, the page. */
 .why {
   display: flex;
   flex-wrap: wrap;
@@ -1260,7 +1260,7 @@ fieldset.segmented {
   padding: 0;
   list-style: none;
 }
-/* Scoped to the window, these rows are no less specific than the earlier card
+/* Scoped to the page, these rows are no less specific than the earlier card
    rules on the same elements (.issues.nested li, .issues li.dim .issue-title),
    which they never meet: a later, weaker rule would read as an override. Rows
    no card rule shares an element with stay unscoped. */
@@ -1366,7 +1366,7 @@ fieldset.segmented {
   flex: 1;
 }
 
-/* The Access window (web/src/Access.tsx): scoped like the Priorities one. */
+/* The Access page (web/src/Access.tsx): scoped like the Priorities one. */
 .access ul {
   margin: 0;
   padding: 0;
@@ -2993,4 +2993,12 @@ a.person-link:hover {
 .plan-roles {
   margin-left: var(--sp-2);
   font-size: var(--fs-12);
+}
+
+/* The Control room's steering pages (Priorities, Access): what were windows, a card on a page of their own. */
+.steering-body {
+  max-width: 760px;
+  padding: var(--sp-2) 0 var(--sp-4);
+  border-radius: var(--radius);
+  background: var(--surface-1);
 }

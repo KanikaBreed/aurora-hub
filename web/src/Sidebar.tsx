@@ -1,6 +1,6 @@
 // The shell's navigation (web/src/nav.ts): a sidebar with the Me, Team and
-// Project zones and a footer for the Hub's own windows; an icon rail on a
-// narrower screen; on a phone, a tab bar at the bottom whose Menu opens the
+// Project zones and a footer (Priorities, Access, Settings, the status);
+// an icon rail on a narrower screen; on a phone, a tab bar at the bottom whose Menu opens the
 // same sidebar as a drawer.
 
 import {
@@ -13,10 +13,10 @@ import {
   IconShieldLock,
 } from '@tabler/icons-react';
 import { useEffect, useId, useRef, useState } from 'react';
-import { openAccess } from './Access';
+import { ACCESS_PATH } from './Access';
 import type { NavPage, navFor } from './nav';
 import { PAGE_ICONS } from './navIcons';
-import { openPriorities } from './Priorities';
+import { PRIORITIES_PATH } from './Priorities';
 import { follow, useNavigations } from './route';
 import { openSearch } from './Search';
 import { StatusButton } from './Status';
@@ -78,6 +78,7 @@ export const liveText = (live: ShellProps['live']) =>
 export function Sidebar(p: ShellProps) {
   // Its own ids: the phone's menu draws a second sidebar while the first is hidden.
   const id = useId();
+  const path = p.path;
   return (
     <div className="side-inner">
       <a className="side-brand" href={p.start} onClick={follow(p.start)} title="Aurora Hub">
@@ -129,28 +130,30 @@ export function Sidebar(p: ShellProps) {
       </nav>
       <div className="side-foot">
         {p.priorities ? (
-          <button
-            type="button"
+          <a
             className="nav-item"
+            href={PRIORITIES_PATH}
+            onClick={follow(PRIORITIES_PATH)}
             title="Priorities: how Today is ordered"
             aria-label="Priorities: how Today is ordered"
-            onClick={openPriorities}
+            aria-current={path === PRIORITIES_PATH ? 'page' : undefined}
           >
             <IconListNumbers size={18} className="nav-icon" aria-hidden />
             <span className="nav-label">Priorities</span>
-          </button>
+          </a>
         ) : null}
         {p.planner ? (
-          <button
-            type="button"
+          <a
             className="nav-item"
+            href={ACCESS_PATH}
+            onClick={follow(ACCESS_PATH)}
             title="Access: who sees what"
             aria-label="Access: who sees what"
-            onClick={openAccess}
+            aria-current={path === ACCESS_PATH ? 'page' : undefined}
           >
             <IconShieldLock size={18} className="nav-icon" aria-hidden />
             <span className="nav-label">Access</span>
-          </button>
+          </a>
         ) : null}
         <button type="button" className="nav-item" title="Settings" onClick={p.onSettings}>
           <IconSettingsFilled size={18} className="nav-icon" aria-hidden />

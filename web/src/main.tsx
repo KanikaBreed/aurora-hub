@@ -2,7 +2,7 @@ import { IconFilter, IconRefresh } from '@tabler/icons-react';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { type ReactNode, StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { AccessWindow } from './Access';
+import { AccessPage } from './Access';
 import { Board, Tasks } from './browse';
 import { ControlRoomPage } from './ControlRoom';
 import { Crashes } from './Crashes';
@@ -15,24 +15,23 @@ import { MergeQueue } from './MergeQueue';
 import {
   CARD_PAGES,
   homeOf,
-  NAV,
   type NavPage,
   navAt,
   navFor,
   navRoles,
-  pageShows,
+  searchFor,
   seesOf,
   switcherOf,
   tabsFor,
 } from './nav';
 import { ContributePage, EpicPage, MilestonePage, PersonPage, QaPage } from './Pages';
-import { Priorities } from './Priorities';
+import { PrioritiesPage } from './Priorities';
 import { MissingPage, PrPage } from './PrPage';
 import { PrPanelProvider } from './PrPanel';
 import { PullsPage } from './Pulls';
 import { PulsePage } from './Pulse';
 import { Activity, Builds, Epics, Milestones } from './phase2';
-import { isLensView, navigate, setLens, useLensText, usePath, useRoute } from './route';
+import { isLensView, navigate, OFFERS_PATH, setLens, useLensText, usePath, useRoute } from './route';
 import { Search } from './Search';
 import { Settings } from './Settings';
 import { liveText, Sidebar, TabBar } from './Sidebar';
@@ -118,10 +117,7 @@ function App() {
   const zones = known ? navFor(roles, access) : [];
   const offered = zones.flatMap((z) => z.pages);
   const tabs = known ? tabsFor(roles, access) : [];
-  // Search finds every page their access leaves something in, offered or not; one entry per address.
-  const searchPages = [...offered, ...NAV.filter((p) => pageShows(p, access))].filter(
-    (p, i, all) => all.findIndex((q) => q.path === p.path) === i,
-  );
+  const searchPages = known ? searchFor(roles, access) : [];
   const path = usePath();
   const here: NavPage | undefined = navAt(path, offered);
   // Your Act now count: on Today's entry, where it is counted (else the first of Me: a QA's bench, a
@@ -215,7 +211,18 @@ function App() {
         ) : route.page === 'qa' ? (
           <QaPage />
         ) : route.page === 'contribute' ? (
+          // A planner's Contribute is their Offers, under the Control room: once the Hub knows who they are.
+          !known ? null : access?.from === 'planner' ? (
+            <Redirect to={OFFERS_PATH} />
+          ) : (
+            <ContributePage />
+          )
+        ) : route.page === 'offers' ? (
           <ContributePage />
+        ) : route.page === 'priorities' ? (
+          <PrioritiesPage />
+        ) : route.page === 'access' ? (
+          <AccessPage />
         ) : route.page === 'cards' ? (
           <CardPage path={route.path} cards={cards} />
         ) : route.page === 'person' ? (
@@ -237,8 +244,6 @@ function App() {
         pages={searchPages.map((p) => ({ path: p.path, label: p.label }))}
         home={home}
       />
-      <Priorities />
-      {access?.from === 'planner' ? <AccessWindow /> : null}
     </div>
   );
 }

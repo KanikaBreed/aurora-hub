@@ -1,6 +1,7 @@
 // Keeping the database in step with GitHub, on the App's own quota:
 // - backfill: on first start (and `npm run backfill`), open PRs and issues
-//   and the last 30 merged PRs;
+//   and the last 30 merged PRs; after it, apart, the history (./history.ts:
+//   every merged PR and release, for the Releases page);
 // - refresh: PRs a webhook marked are fetched by number, batched and
 //   debounced, so many check_run deliveries cost one query;
 // - reconcile: every 10 minutes, every open PR again, which corrects any

@@ -33,9 +33,9 @@ a read-only token's, without an App: [GitHub App](docs/github-app.md)).
   screen, a tab bar on a phone
   ([the dashboard](docs/dashboard.md#pages-and-the-sidebar)).
 - **Pulse**: how the project is doing at a glance, in tiles, each opening
-  the page behind it: your counts, `main` and the builds, the pull requests
-  by lane, the merge queue, the board, the next milestone, contributors,
-  crashes this week and the latest
+  the page behind it: your counts, `main` and the builds, the latest
+  release, the pull requests by lane, the merge queue, the board, the next
+  milestone, contributors, crashes this week and the latest
   ([the dashboard](docs/dashboard.md#pulse)).
 - **My machines**: your PCs that run a reporter, opt-in: each one's tasks
   and Claude sessions, waiting ones first, its reporter's version and last
@@ -59,6 +59,9 @@ a read-only token's, without an App: [GitHub App](docs/github-app.md)).
   ([Priorities](docs/priorities.md)). Pulse's You tile sums it up.
 - **Builds**: `main`'s CI, merge-queue runs, nightly and stable releases, and
   the self-hosted runners with their queues.
+- **Releases**: what each stable release brought, the newest first, and
+  what has merged since the latest: each PR, when it merged, who made it
+  and who merged it ([the dashboard](docs/dashboard.md#releases)).
 - **The board, milestones, epics and `TASKS.md`**, the board and
   `TASKS.md` searchable. Epics are landmarks, not work: each shows how many
   of its sub-issues are closed and open.
@@ -252,7 +255,7 @@ scripts/end-task.sh merge-queue-timer       # once its pull request is merged
 | `src/priorities/` | Queue profiles, the team focus and each person's pick, and their history (the order itself: `src/domain/priorities.ts`)                             |
 | `src/push/`       | Web Push: the VAPID key, subscriptions, the reasons each person picks, the Act now pushes                                                           |
 | `src/state/`      | Rebuilds each PR's rule input from the tables, stores `pr_state`                                                                                    |
-| `src/sync/`       | Backfill, refreshes, 10-minute reconcile, redelivery; `repo-*`: issues and the board, milestones, releases, main's CI, TASKS.md                     |
+| `src/sync/`       | Backfill and the history, refreshes, 10-minute reconcile, redelivery; `repo-*`: issues and the board, milestones, releases, main's CI, TASKS.md     |
 | `src/webhooks/`   | Signature check, intake route, payload handlers                                                                                                     |
 | `src/widgets/`    | Widget view models (pure), their snapshot of the database, push; `my-work.ts`: a person's work, the one engine of the personal views                |
 | `src/work/`       | The reporters' endpoints and what a report holds                                                                                                    |

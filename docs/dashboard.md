@@ -28,8 +28,8 @@ the Test bench, "In progress, no PR". The PR panel alone keeps them apart:
 ## Pages and the sidebar
 
 The sidebar (`web/src/Sidebar.tsx`) has three zones: **Me** (your home:
-the Control room, Today, QA or Contribute, then My machines), **Team** (Pulse, Pull requests, People, Builds;
-QA and Offers for the planners) and **Project** (Board, Epics and
+the Control room, Today, QA or Contribute, then My machines), **Team** (Pulse, Pull requests, People, Builds,
+Releases; QA and Offers for the planners) and **Project** (Board, Epics and
 milestones, Crashes, Tasks). Its footer holds Priorities and Access (planners),
 Settings, the Hub's status with the live dot, and you with Sign out.
 
@@ -44,6 +44,7 @@ Which pages it offers follows your roles, from one table
 | Contribute            | no  | no                     | yes, home   | Offers, Team |
 | My machines           | yes | no                     | yes         | no           |
 | Pulse, Builds         | yes | yes                    | yes         | yes          |
+| Releases              | yes | if it shows them PRs   | yes         | yes          |
 | Pull requests, People | yes | no                     | no          | yes          |
 | Board, Tasks          | yes | yes                    | yes         | yes          |
 | Epics and milestones  | yes | yes                    | yes         | yes          |
@@ -835,6 +836,8 @@ nothing to arrange, fold or hide.
   Today, the Test bench or Contribute.
 - **main and builds**: `main`'s CI, the nightly and when, what merged since,
   the self-hosted runners busy and queued. To Builds.
+- **Releases**: the latest stable release, when, how many PRs it brought,
+  and how many merged since, not released yet. To Releases.
 - **Pull requests**: how many in the pipeline, how many stuck and held, a
   bar per lane. To Pull requests.
 - **Merge queue**: how many PRs in it, as its card counts them (blocked
@@ -855,9 +858,49 @@ nothing to arrange, fold or hide.
 A tile whose model can't be read says so. A tile's link reads as what the
 tile says, numbers included. A tile the reader's access empties is left
 out, as a card was: a QA alone or a contributor alone, under their usual
-rule, gets builds, the board, milestones, crashes and the latest. The tiles
+rule, gets builds, the board, milestones, crashes and the latest, and a
+contributor, whose rule shows their own PRs, the releases too. The tiles
 of the pull requests (pull requests, the merge queue, contributors) follow
 who is offered the Pull requests page: a dev and a planner.
+
+## Releases
+
+**Releases** (`/releases`, under Team; `web/src/Releases.tsx`, the rule
+`src/widgets/releases.ts`) lists what each stable release brought, the
+newest first: the PRs merged between it and the stable release before it.
+On top, **Not released yet**: the PRs merged since the latest. Each PR
+says what it is (its row opens its side panel), when it merged, who made
+it and who merged it, each name to their page; "merged by unknown" for a
+PR the Hub read before it kept who merged.
+
+- **Stable releases only** (the owner's choice): a release GitHub doesn't
+  mark as a prerelease and whose tag is a plain version (`v0.9.14`,
+  `isStableRelease` in `src/domain/builds.ts`). The nightlies are left out,
+  and so are the releases that only carry files (`ffmpeg-1`,
+  `media-plugins-3`), which would split a release in two; Builds and the
+  Test bench take none of them for a stable release either.
+- **By time**, as the Test bench's builds are: a PR is in the first stable
+  release published after it merged. The oldest release holds everything
+  merged before it.
+- **Folded**: each release is one line (its tag, when, how many PRs) until
+  its heading, one button, opens its list (the owner's choice); Not
+  released yet is open. Ten releases first; **Show older** reads ten more at a time.
+  A release lists 300 PRs at most, and its count says how many there are.
+- Bots' PRs are left out, and a reader sees only the PRs their access
+  shows (a contributor, their own): the page is left out of the sidebar
+  when it shows them none. It is read again when the builds widget's
+  merges or latest stable release change, not on its CI's every move.
+- **The history**: after the backfill, apart, the Hub reads every release
+  and every merged PR (`src/sync/history.ts`: about 100 queries of a point
+  each for 2,500 merged PRs, three minutes), and webhooks keep them up to
+  date after. At start-up it runs in the background until it has been read
+  whole once (`history` in `sync_meta`), and `npm run backfill` runs it
+  too. Of a PR the Hub already holds it fills only who merged it when
+  unknown, and marks one it holds as closed merged. Until then an older
+  release lists only what the Hub happened to read; the oldest release the
+  Hub knows says, when opened, that it holds every merge before it.
+- Under View as, the page and the tile show the person's releases
+  (`/api/plan/as/<login>/releases`).
 
 ## My machines
 

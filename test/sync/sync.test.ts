@@ -16,6 +16,7 @@ import { classify, type PrState } from '../../src/domain/pr-state.js';
 import { checkedGraphql, type GitHubApi, GitHubRateLimitError } from '../../src/github/client.js';
 import { operationName } from '../../src/github/queries.js';
 import { iso, recomputePrStates } from '../../src/state/pr-state-store.js';
+import { readHistory, syncHistory } from '../../src/sync/history.js';
 import { requestIssueRefresh, storeIssueNode, storeIssueRest } from '../../src/sync/repo-store.js';
 import { refreshIssues, syncOpenIssues, syncRepoState } from '../../src/sync/repo-sync.js';
 import { storePrNode, upsertRepoInfo } from '../../src/sync/store.js';
@@ -103,11 +104,17 @@ const repoState = () => ({
 const noCrashes = () => ({ repository: { crashes: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } } });
 /** No QA issue: what QaIssues answers by default. */
 const noQaIssues = () => ({ repository: { issues: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } } });
+/** No history: what MergedHistory and ReleaseHistory answer by default. */
+const noHistory = (key: 'pullRequests' | 'releases') => () => ({
+  repository: { [key]: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } },
+});
 /** What a fake GitHub answers when a test doesn't say. */
 const byDefault: Record<string, () => unknown> = {
   RepoState: () => repoState(),
   CrashIssues: noCrashes,
   QaIssues: noQaIssues,
+  MergedHistory: noHistory('pullRequests'),
+  ReleaseHistory: noHistory('releases'),
 };
 
 /** A fake GitHub answering by operation name. */
@@ -297,6 +304,184 @@ describe('backfill', () => {
       ],
       priority: [{ marker: '⬜', text: 'First' }],
     });
+  });
+});
+
+describe('the history', () => {
+  /** A merged PR as the history query reads it. */
+  const merged = (number: number, mergedAt: string, mergedBy: string | null) => ({
+    databaseId: 9000 + number,
+    number,
+    title: `Old PR ${number}`,
+    url: `https://github.com/x/pull/${number}`,
+    body: `Refs #${number + 100}`,
+    createdAt: '2026-10-01T00:00:00Z',
+    updatedAt: '2026-10-02T00:00:00Z',
+    closedAt: mergedAt,
+    mergedAt,
+    mergedBy: mergedBy ? { login: mergedBy } : null,
+    author: { login: 'dev-b', __typename: 'User' },
+    authorAssociation: 'MEMBER',
+    closingIssuesReferences: { nodes: [{ number: 40 }] },
+    labels: { nodes: [{ name: 'render' }] },
+  });
+  const release = (id: number, tag: string, assets = 0) => ({
+    databaseId: id,
+    tagName: tag,
+    name: tag,
+    isPrerelease: false,
+    isDraft: false,
+    url: `r/${tag}`,
+    publishedAt: '2026-10-05T00:00:00Z',
+    updatedAt: '2026-10-05T00:00:00Z',
+    releaseAssets: {
+      nodes: Array.from({ length: assets }, (_, i) => ({
+        name: `a${i}.zip`,
+        size: 1,
+        downloadCount: 3,
+        downloadUrl: `d${i}`,
+      })),
+    },
+  });
+  const historyPage = (key: string, nodes: unknown[], endCursor: string | null) => ({
+    repository: { [key]: { pageInfo: { hasNextPage: !!endCursor, endCursor }, nodes } },
+  });
+
+  it('reads every release and merged PR, page by page, once, after the backfill', async () => {
+    const { gh, calls } = fakeGitHub({
+      OpenPrs: () => page([], null, false),
+      // The full query read #9: its row stays as it read it, who merged it filled in.
+      MergedPrs: () => ({
+        repository: { pullRequests: { nodes: [{ ...pr(9), state: 'MERGED', mergedAt: '2026-11-19T10:00:00Z' }] } },
+      }),
+      OpenIssues: () => ({ repository: { issues: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } } }),
+      MergedHistory: (v) =>
+        v.endCursor === 'h1'
+          ? historyPage('pullRequests', [merged(5, '2026-10-03T00:00:00Z', null)], null)
+          : historyPage(
+              'pullRequests',
+              [merged(9, '2026-11-19T10:00:00Z', 'maint-a'), merged(7, '2026-10-04T00:00:00Z', 'maint-b')],
+              'h1',
+            ),
+      ReleaseHistory: (v) =>
+        v.endCursor === 'r1'
+          ? historyPage('releases', [release(59, 'v0.7.0')], null)
+          : historyPage('releases', [release(60, 'v0.8.0', 2)], 'r1'),
+    });
+    await backfill(ctx(gh));
+    // The backfill doesn't wait for it.
+    expect(calls).not.toContain('MergedHistory');
+    expect(await readHistory(ctx(gh))).toEqual({ releases: 2, mergedPrs: 3 });
+    // The releases first: a failure of the long PR read doesn't lose them.
+    expect(calls.filter((c) => c.endsWith('History'))).toEqual([
+      'ReleaseHistory',
+      'ReleaseHistory',
+      'MergedHistory',
+      'MergedHistory',
+    ]);
+    expect(await getMeta(db, 'history')).toMatchObject({ releases: 2, mergedPrs: 3 });
+
+    const prs = await db.select().from(pullRequests).orderBy(pullRequests.number);
+    expect(prs.map((p) => [p.number, p.state, p.mergedBy, p.title])).toEqual([
+      [5, 'merged', null, 'Old PR 5'],
+      [7, 'merged', 'maint-b', 'Old PR 7'],
+      [9, 'merged', 'maint-a', 'PR 9'],
+    ]);
+    // What an Access rule follows: author, labels, the issues it closes and refers to.
+    expect(prs[1]).toMatchObject({
+      authorLogin: 'dev-b',
+      authorType: 'User',
+      labels: ['render'],
+      closesIssues: [40],
+      refsIssues: [107],
+    });
+    expect(iso(prs[1]?.mergedAt as string)).toBe('2026-10-04T00:00:00.000Z');
+    // The repository state's newest releases, and the older ones, with their downloads.
+    expect((await db.select().from(releases).orderBy(releases.id)).map((r) => [r.tag, r.assets.length])).toEqual([
+      ['v0.7.0', 0],
+      ['v0.8.0', 2],
+      ['v0.9.13', 1],
+    ]);
+  });
+
+  it('never takes who merged a PR back once known, and marks merged one held as closed', async () => {
+    await upsertRepoInfo(db, REPO);
+    await db.transaction(async (tx) => {
+      await storePrNode(
+        tx,
+        REPO.id,
+        { ...pr(9), state: 'MERGED', mergedAt: '2026-11-19T10:00:00Z', mergedBy: { login: 'maint-a' } },
+        '2026-11-21T00:00:00Z',
+      );
+      // A missed webhook: the Hub holds #8 as closed; and #6 as open, left to the reconcile.
+      await storePrNode(
+        tx,
+        REPO.id,
+        { ...pr(8), state: 'CLOSED', closedAt: '2026-11-18T00:00:00Z' },
+        '2026-11-21T00:00:00Z',
+      );
+      await storePrNode(tx, REPO.id, pr(6), '2026-11-21T00:00:00Z');
+    });
+    const { gh } = fakeGitHub({
+      MergedHistory: () =>
+        historyPage(
+          'pullRequests',
+          [
+            merged(9, '2026-11-19T10:00:00Z', null),
+            merged(8, '2026-11-18T00:00:00Z', 'maint-b'),
+            merged(6, '2026-11-20T00:00:00Z', 'maint-b'),
+          ],
+          null,
+        ),
+    });
+    await syncHistory(ctx(gh), REPO.id);
+    const rows = await db.select().from(pullRequests).orderBy(pullRequests.number);
+    expect(rows.map((p) => [p.number, p.state, p.mergedBy, p.title])).toEqual([
+      [6, 'open', 'maint-b', 'PR 6'],
+      [8, 'merged', 'maint-b', 'PR 8'],
+      [9, 'merged', 'maint-a', 'PR 9'],
+    ]);
+    expect(iso(rows[1]?.mergedAt as string)).toBe('2026-11-18T00:00:00.000Z');
+  });
+
+  it('keeps the pages read when one fails, records nothing, and is read again next time', async () => {
+    const logged: string[] = [];
+    let fail = true;
+    const { gh } = fakeGitHub({
+      OpenPrs: () => page([], null, false),
+      MergedPrs: () => ({ repository: { pullRequests: { nodes: [] } } }),
+      OpenIssues: () => ({ repository: { issues: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } } }),
+      MergedHistory: (v) => {
+        if (v.endCursor && fail) throw new GitHubRateLimitError(new Date(Date.now() + 60_000), 'quota');
+        return v.endCursor
+          ? historyPage('pullRequests', [merged(5, '2026-10-03T00:00:00Z', 'maint-a')], null)
+          : historyPage('pullRequests', [merged(7, '2026-10-04T00:00:00Z', 'maint-b')], 'h1');
+      },
+      ReleaseHistory: () => historyPage('releases', [release(60, 'v0.8.0')], null),
+    });
+    await backfill(ctx(gh));
+    // The quota included: logged, the backfill kept, nothing recorded.
+    expect(await readHistory({ ...ctx(gh), log: (m) => logged.push(m) })).toBeNull();
+    expect(logged).toContain('history not read');
+    expect(await getMeta(db, 'backfill')).not.toBeNull();
+    expect(await getMeta(db, 'history')).toBeNull();
+    // What was read stays: the releases, and the first page.
+    expect((await db.select().from(pullRequests)).map((p) => p.number)).toEqual([7]);
+    expect((await db.select().from(releases)).map((r) => r.tag)).toContain('v0.8.0');
+    fail = false;
+    expect(await readHistory(ctx(gh))).toEqual({ releases: 1, mergedPrs: 2 });
+  });
+
+  it('stops at a next page with no cursor rather than read the first again', async () => {
+    await upsertRepoInfo(db, REPO);
+    const { gh, calls } = fakeGitHub({
+      MergedHistory: () => historyPage('pullRequests', [merged(7, '2026-10-04T00:00:00Z', null)], null),
+      ReleaseHistory: () => ({
+        repository: { releases: { pageInfo: { hasNextPage: true, endCursor: null }, nodes: [] } },
+      }),
+    });
+    await syncHistory(ctx(gh), REPO.id);
+    expect(calls.filter((c) => c === 'ReleaseHistory')).toHaveLength(1);
   });
 });
 

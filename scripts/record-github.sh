@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Records the Hub's backfill queries with your `gh` login, for
 # `npm run backfill -- --replay <dir>` and the acceptance check without the
-# App. Spends a few points of your own GraphQL quota, once.
+# App. Spends your own GraphQL quota, once: a few points, and about 100 more
+# (three minutes) for the history of merged PRs and releases.
 # Recordings hold real logins and comments: keep them out of git (.scratch/).
 # Usage: scripts/record-github.sh <out-dir> [owner] [name]
 set -euo pipefail
@@ -15,6 +16,10 @@ gh api graphql -F owner="$owner" -F name="$name" \
   -f query="$(cat $q/merged-prs.graphql $q/pr-fields.graphql)" | jq '[.data]' > "$out/MergedPrs.json"
 gh api graphql --paginate --slurp -F owner="$owner" -F name="$name" \
   -f query="$(cat $q/open-issues.graphql $q/issue-fields.graphql)" | jq 'map(.data)' > "$out/OpenIssues.json"
+gh api graphql --paginate --slurp -F owner="$owner" -F name="$name" \
+  -f query="$(cat $q/merged-history.graphql)" | jq 'map(.data)' > "$out/MergedHistory.json"
+gh api graphql --paginate --slurp -F owner="$owner" -F name="$name" \
+  -f query="$(cat $q/release-history.graphql)" | jq 'map(.data)' > "$out/ReleaseHistory.json"
 gh api graphql -F owner="$owner" -F name="$name" \
   -f query="$(cat $q/repo-state.graphql $q/head-fields.graphql)" | jq '[.data]' > "$out/RepoState.json"
 gh api graphql --paginate --slurp -F owner="$owner" -F name="$name" \

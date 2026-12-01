@@ -2330,6 +2330,45 @@ fieldset.segmented {
 .page-meter .meter {
   flex: 1;
 }
+/* Releases (web/src/Releases.tsx) */
+.releases > p.muted {
+  margin: 0 0 var(--sp-3);
+}
+.release .card-head .release-when {
+  font-size: var(--fs-12);
+}
+/* A release's heading is its fold button: chevron, tag and title, one target. */
+.release-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-left: calc(-1 * var(--sp-1));
+  padding: var(--sp-half) var(--sp-1);
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.release-toggle > svg:first-child {
+  color: var(--muted);
+}
+.release-toggle:hover > svg:first-child {
+  color: var(--ink);
+}
+.release-note {
+  margin: 0 var(--sp-4) var(--sp-1);
+  font-size: var(--fs-12);
+}
+.release-prs .more-rows {
+  padding: var(--sp-1) var(--sp-4);
+  font-size: var(--fs-12);
+}
+.releases .button.more {
+  display: block;
+  margin: 0 auto;
+}
 /* The QA page's table of QAs (web/src/Pages.tsx QaPage) */
 .qa-people {
   width: 100%;

@@ -117,9 +117,37 @@ describe('a board change on a closed issue', () => {
     };
     await syncOpenIssues(ctx, REPO);
     const rows = await db.select().from(issues).where(eq(issues.repoId, REPO)).orderBy(issues.number);
+    // Both still to read: a QA's issue keeps its request (a comment may have asked, see below).
     expect(rows.map((r) => [r.number, r.refreshRequestedAt === null])).toEqual([
-      [1, true],
+      [1, false],
       [2, false],
+    ]);
+  });
+});
+
+describe('a comment asked for an issue to be read again', () => {
+  it('waits for the refresh on a QA issue and one waiting for its reporter: the open issues list reads no comments', async () => {
+    const { ctx } = github([]);
+    const plain = { labels: { nodes: [] } };
+    const listed = [
+      node(1, { id: 'I_1' }), // a QA's
+      node(2, { id: 'I_2', ...plain, projectItems: { nodes: [item('Board', 'Waiting for user response', null)] } }),
+      node(3, { id: 'I_3', ...plain }), // neither: a board change, which the list holds
+    ];
+    ctx.gh.graphql = async <T>(q: string) => {
+      if (operationName(q) !== 'OpenIssues') throw new Error(`unexpected ${operationName(q)}`);
+      return { repository: { issues: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: listed } } } as T;
+    };
+    await syncOpenIssues(ctx, REPO);
+    await db.update(issues).set({ refreshRequestedAt: null });
+    for (const id of ['I_1', 'I_2', 'I_3']) await requestIssueRefresh(db, id);
+    await new Promise((r) => setTimeout(r, 5));
+    await syncOpenIssues(ctx, REPO);
+    const rows = await db.select().from(issues).where(eq(issues.repoId, REPO)).orderBy(issues.number);
+    expect(rows.map((r) => [r.number, r.refreshRequestedAt === null])).toEqual([
+      [1, false],
+      [2, false],
+      [3, true],
     ]);
   });
 });
@@ -191,6 +219,86 @@ describe('a comment on an issue', () => {
     expect(rows.map((r) => [r.number, r.refreshRequestedAt !== null])).toEqual([
       [1, true],
       [2, false],
+    ]);
+  });
+});
+
+describe('what tells a reporter has answered', () => {
+  it('keeps the reporter’s latest comment, never an older one', async () => {
+    const comments = (...list: [string, string][]) => ({
+      nodes: list.map(([login, createdAt]) => ({ author: { login }, createdAt })),
+    });
+    const { ctx } = github([
+      {
+        nodes: [
+          node(1, {
+            author: { login: 'Rita' },
+            labels: { nodes: [] },
+            projectItems: { nodes: [item('Board', 'Waiting for user response', null)] },
+            statusChanges: { nodes: [{ createdAt: '2026-11-20T00:00:00Z', project: { title: 'Board' } }] },
+            comments: comments(['rita', '2026-11-22T00:00:00Z'], ['dev', '2026-11-23T00:00:00Z']),
+          }),
+        ],
+        hasNextPage: false,
+      },
+    ]);
+    await syncQaIssues(ctx, REPO);
+    const read = async () => {
+      const r = (await db.select().from(issues).where(eq(issues.repoId, REPO)))[0];
+      return r?.reporterCommentedAt ? new Date(r.reporterCommentedAt).toISOString() : null;
+    };
+    expect(await read()).toBe('2026-11-22T00:00:00.000Z');
+    // Read again with her comment gone from the latest 20: kept.
+    ctx.gh.graphql = async <T>() =>
+      ({
+        repository: {
+          issues: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [
+              node(1, {
+                author: { login: 'Rita' },
+                labels: { nodes: [] },
+                updatedAt: '2026-11-29T00:00:00Z',
+                projectItems: { nodes: [item('Board', 'Waiting for user response', null)] },
+                statusChanges: { nodes: [] },
+                comments: comments(['dev', '2026-11-24T00:00:00Z']),
+              }),
+            ],
+          },
+        },
+      }) as T;
+    await syncQaIssues(ctx, REPO);
+    expect(await read()).toBe('2026-11-22T00:00:00.000Z');
+  });
+
+  it('asks an issue waiting for its reporter to be read again when the reporter comments, and only then', async () => {
+    const waiting = { nodes: [item('Board', 'Waiting for user response', null)] };
+    const { ctx } = github([
+      {
+        nodes: [
+          node(1, { id: 'I_1', labels: { nodes: [] }, projectItems: waiting }),
+          node(2, { id: 'I_2', labels: { nodes: [] }, projectItems: waiting }),
+          node(3, { id: 'I_3', labels: { nodes: [] }, projectItems: { nodes: [item('Board', 'Todo', null)] } }),
+        ],
+        hasNextPage: false,
+      },
+    ]);
+    await syncQaIssues(ctx, REPO);
+    await db.update(issues).set({ refreshRequestedAt: null });
+    const comment = (n: number, by: string) => ({
+      action: 'created',
+      repository: { id: REPO, name: 'y', owner: { login: 'x' } },
+      issue: { number: n, node_id: `I_${n}`, labels: [], user: { login: 'rita' } },
+      comment: { id: n, user: { login: by }, body: 'Here are my logs', created_at: '2026-11-27T00:00:00Z' },
+    });
+    await db.transaction((tx) => handlers.issue_comment(tx, comment(1, 'rita'))); // her answer
+    await db.transaction((tx) => handlers.issue_comment(tx, comment(2, 'dev'))); // someone else
+    await db.transaction((tx) => handlers.issue_comment(tx, comment(3, 'rita'))); // not waiting for her
+    const rows = await db.select().from(issues).where(eq(issues.repoId, REPO)).orderBy(issues.number);
+    expect(rows.map((r) => [r.number, r.refreshRequestedAt !== null])).toEqual([
+      [1, true],
+      [2, false],
+      [3, false],
     ]);
   });
 });

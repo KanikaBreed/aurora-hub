@@ -127,6 +127,44 @@ export interface SnapshotIssue {
   issueType?: string | null;
 }
 
+/** A PR merged lately, for the Control room's history (src/widgets/control-room.ts) and a contributor's next issue. */
+export interface MergedPr {
+  number: number;
+  title: string;
+  url: string;
+  author: string | null;
+  authorAssociation: string | null;
+  isBot: boolean;
+  labels: string[];
+  /** The issues it closed or referred to (`Closes #n`, `Refs #n`). */
+  issues: number[];
+  createdAt: string | null;
+  mergedAt: string;
+  /** Its first review comment by someone else (`## Review`…), null when the Hub has none. */
+  firstReviewAt: string | null;
+  mergedBy: string | null;
+}
+
+/** An issue given to a QA (`qa-assigned`), as the Control room's history reads it. */
+export interface QaIssue {
+  number: number;
+  qa: string | null;
+  boardStatus: string | null;
+  state: 'open' | 'closed';
+  statusSince: string | null;
+  qaCommentedAt: string | null;
+  closedAt: string | null;
+}
+
+/** A bug (issue type Bug, or the `bug` label) opened or closed lately: the Control room's Bugs in vs out. */
+export interface RecentBug {
+  number: number;
+  createdAt: string | null;
+  closedAt: string | null;
+  /** GitHub's: completed, not_planned, duplicate…; null while open or unknown. */
+  stateReason: string | null;
+}
+
 export interface Snapshot extends Phase2Snapshot {
   prs: SnapshotPr[];
   issues: SnapshotIssue[];
@@ -150,6 +188,14 @@ export interface Snapshot extends Phase2Snapshot {
   offers?: IssueOffer[];
   /** The claims counting as the assignment, already in `issues` and `board` as their assignees. */
   claims?: IssueClaim[];
+  /** The PRs merged in the last 60 days, or since the latest stable release if that is longer ago (snapshot.ts loadHistory). */
+  mergedRecent?: MergedPr[];
+  /** The stable releases (src/widgets/releases.ts stableReleases), the newest first: Waiting to ship. */
+  stableReleases?: { tag: string; name: string | null; url: string | null; prerelease: boolean; publishedAt: string }[];
+  /** The QA issues open, and those closed since mergedRecent starts. */
+  qaIssues?: QaIssue[];
+  /** Bugs opened or closed in the last 30 days. */
+  recentBugs?: RecentBug[];
 }
 
 /** A PR as every widget shows it. */

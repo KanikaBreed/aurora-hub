@@ -121,12 +121,13 @@ counts with every `prs` empty, for Pulse's tile.
 ordering it), `mainRed` (main's CI when red), `counts` (by stage: `act`,
 `next`, `flight`, `others`, `parked`) and `items`, each once, ordered within
 its stage. An item has a `key` (`pr-12`, `issue-34`, `test-34`,
-`session-<machine>-<id>`, `task-<machine>-<name>`, `milestone-3`), its
+`session-<machine>-<id>`, `task-<machine>-<name>`, `claim-34`,
+`offer-34-<login>`, `next-<login>`), its
 `kind`, `stage`, `reason` (a code: `ci-failed`, `next-review`, `to-test`…),
 `why` (the reason in words), `relation`, `role`, `since`, `age` (`fresh`,
 `slow`, `stuck`), `rank` (what placed it), `limited` (a profile's limits
 parked it), `flags`, `person` (whom a planner's item is about), and the
-`pr`, `issue`, `session`, `tasks` or `milestone` it is about. It is for the
+`pr`, `issue`, `session` or `tasks` it is about. It is for the
 Hub's own pages and general scripts; the reason codes may grow.
 
 ### People, epics and milestones
@@ -176,11 +177,19 @@ item `number`, `title`, `url`, `status`, `since`, `epic`, `fix` as
 `GET /api/plan` ([the Control room](dashboard.md#control-room)), for a
 planner: `act` (their project manager's work items, as
 [`/api/me/work`](#your-work) gives items), `triage` (each `number`,
-`title`, `url`, `priority`, `assignees`, `labels`, `since`), `load` (each
-person's `login`, `roles`, `act`, `next`, `flight`, `reporter`,
-`reviewingNow`, `reviews`), `flow` (`firstReview` as `{ outside, team,
-outsideCount, teamCount }` in hours, `queueMinutes`, `queued`, `stuck` (PR
-numbers), `inLine`) and `steering` (`focus`, `offers`, `claims`).
+`title`, `url`, `priority`, `assignees`, `labels`, `since`, `offeredTo`),
+`people` (each `login` and `roles`: who signs in, for View as and the
+offers), `team` (`devs`, `qa` and `contributors`, each row `login`,
+`issues`, `prs`, `toTest` and `also` (`dev`, `qa` or null), and
+`contributorCount`), `cards` (`time` as `{ days, count, hours, previous,
+stages: { firstReview, review, qa } }` in hours; `reviewWait` as `{ waiting,
+oldestHours, team, contributors, inLine }`; `qaQueue` as `{ toTest,
+oldestHours, tested, arrived }`; `bugs` as `{ days, opened, closed }`;
+`crashes` as `{ build, previousBuild, reports, previous, newSignatures, top
+}`, each build `{ tag, publishedAt }` or null, `top` `{ signature, reports
+}` or null; `ship` as `{ since, merged, tested, testing, noQa }`, `since`
+the latest stable release `{ tag, name, url, publishedAt }` or null) and
+`steering` (`focus`, `offers`, `claims`).
 
 `GET /api/plan/as/<login>` ([View as](dashboard.md#control-room)), for a
 planner: `login`, `roles` and `access` of someone who signs in now (a sign-in

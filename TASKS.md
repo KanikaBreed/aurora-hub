@@ -121,6 +121,23 @@ role homes (8 to 11) need the engine and the shell; PR 13 can follow PR 3.
 - 🟡 Pulse, Builds and the Project zone for QAs and contributors ([PR #86](https://github.com/Marakiinfinity/aurora-hub/pull/86), 2026-11-29; task `contributor-qa-project-pulse`): the sidebar offers Pulse, Builds, the Board, Epics and milestones, Crashes and Tasks to every role (`everyone` in `web/src/nav.ts`); Pulse's board tile follows the Board; what each shows stays the Access rule's.
   - To check once deployed: a contributor's and a QA alone's sidebar and phone tab bar; their Board and Pulse against their Access rule (a contributor's own issues, a QA's crash label).
 
+## Team page
+
+One Team page in place of Access and Priorities: one roster of who signs in,
+fixed roles, and Focus + Areas for the order of the work
+([#94](https://github.com/Marakiinfinity/aurora-hub/issues/94)). Four pull
+requests, in this order.
+
+- 🟡 PR 1: one roster, and planners as a role ([#94](https://github.com/Marakiinfinity/aurora-hub/issues/94), [PR #95](https://github.com/Marakiinfinity/aurora-hub/pull/95); task `team-roster`): `src/auth/roster.ts` lists everyone who may sign in (the sign-in teams, the sign-in logins, the config's `owners`) with how they get in, for every People list; `planner` is a role like any other; `owners:` (the older `planners:` read as it) are planners whatever the teams, each pinned to the GitHub account that first signs in with the login; `signIn.teams` is added to the Access page unless a planner removed it, then edited there.
+  - To check once deployed: the history says the config's teams were added; the planners still open the Control room, Access and Priorities; the Access page's People list names each person once, the owners marked.
+  - ⬜ Later: rolling back to an image before this PR needs `planners:` in hub.config.yaml again if it was renamed to `owners:`.
+  - ⬜ Later: the Access page's role pickers don't suggest `planner`, and its Roles list doesn't say which teams or logins give it (PR 4's page).
+  - ⬜ Later: when the roster can't be read, the Control room's team load is empty rather than listing the planners.
+  - ⬜ Later: the roster marks an owner's login as a planner before anyone signs in with it, and even when the account holding it now isn't the pinned one (display only: the server checks the pin).
+- ⬜ PR 2: fixed roles (Planner, Maintainer, Dev, QA, Contributor) and the access table, with a person's exceptions as tags.
+- ⬜ PR 3: Focus + Areas in place of the profiles, with a migration from today's profiles.
+- ⬜ PR 4: the Team page (`/plan/team`): a Focus card, the roster as a table, a side panel per person.
+
 ## Desktop app
 
 - ⬜ Run the tray app on Windows and macOS: only the Linux AppImage was tried ([PR #34](https://github.com/Marakiinfinity/aurora-hub/pull/34)).

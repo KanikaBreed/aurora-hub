@@ -3,9 +3,11 @@
 
 import pino from 'pino';
 import { githubOAuth } from './auth/github-oauth.js';
+import { ownerRoles, ownersOf } from './auth/roster.js';
+import { RECHECK_MS } from './auth/routes.js';
 import { purgeExpiredSessions } from './auth/sessions.js';
 import { githubAccount } from './auth/sign-in-people.js';
-import { dropConfigTeams, signInTeamsOf } from './auth/sign-in-teams.js';
+import { recheckSoon, seedConfigTeams, signInTeamsOf } from './auth/sign-in-teams.js';
 import { cachedTeamMembers, orgTeams, teamMembers, teamMembership } from './auth/team.js';
 import { githubAccess, loadConfig } from './config/config.js';
 import { openDb } from './db/client.js';
@@ -44,14 +46,17 @@ const notifier = config.notifyWebhookUrls.length
 if (!notifier) log.warn('no NOTIFY_WEBHOOK_URLS: chat notifications are off');
 // Notifications to a person's own devices when one of their agents waits for them.
 const vapid = await loadVapid(db);
+// The config's owners, each pinned to the GitHub account that first signs in with their login.
+const owners = ownersOf(db, config.owners);
 const pusher = new Pusher({
   db,
   vapid,
   publicUrl: config.publicUrl,
   log: (msg, extra) => log.warn({ extra }, msg),
   info: (msg, extra) => log.info({ extra }, msg),
-  // Each person's Act now, from what they may see: what their devices are told of.
-  workOf: (v) => widgets.work(v),
+  // Each person's Act now, from what they may see: what their devices are told of. An owner is a
+  // planner here too: the role is added on each read, never stored (src/auth/roster.ts).
+  workOf: async (v) => widgets.work({ login: v.login, roles: await ownerRoles(owners, v, v.roles) }),
 });
 const widgets = new WidgetService({
   db,
@@ -141,15 +146,17 @@ if (gh) {
 }
 
 {
-  const dropped = await dropConfigTeams(db, config.signIn.teams);
-  if (dropped.length)
-    log.info(
-      { teams: dropped },
-      'sign-in teams now in hub.config.yaml: the ones added on the Access page are forgotten',
-    );
+  const added = await seedConfigTeams(db, config.signIn.teams);
+  if (added.length) {
+    log.info({ teams: added }, 'sign-in teams of hub.config.yaml added to the Access page');
+    // Their members' roles follow at their next request, not within the hour.
+    await recheckSoon(db, new Date(), RECHECK_MS);
+  }
 }
-// The config's teams and those the planners added, read on every check.
-const signInTeams = signInTeamsOf(db, config.signIn.teams);
+// The sign-in teams, as the planners list them on the Access page: read on every check.
+const signInTeams = signInTeamsOf(db);
+if (!config.owners.length && !(await signInTeams()).length)
+  log.warn('no sign-in team and no owners: only the people listed by login can sign in');
 const members = gh
   ? cachedTeamMembers(
       () => teamMembers(gh as GitHubApi, config.signIn.org, signInTeams),
@@ -162,8 +169,7 @@ const app = await buildServer({
   db,
   bus,
   repo: { owner: config.repo.owner, name: config.repo.name },
-  planners: config.planners,
-  signInTeams: config.signIn.teams,
+  owners,
   teamMembers: members,
   orgTeams: gh ? () => orgTeams(gh as GitHubApi, config.signIn.org) : undefined,
   onSignInTeamsChanged: () => members?.clear(),

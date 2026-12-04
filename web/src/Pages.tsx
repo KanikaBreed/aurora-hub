@@ -17,13 +17,12 @@ import {
 } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
-import { ACCESS_PATH } from './Access';
 import { Bench } from './Bench';
 import { PersonLink } from './PersonLink';
 import { api, put } from './Priorities';
 import { useOpenPr } from './PrPanel';
 import { PrList } from './PrRow';
-import { epicPath, follow, navigate, prPath, setLens, signIn } from './route';
+import { epicPath, follow, navigate, prPath, setLens, signIn, teamPath } from './route';
 import { WorkList } from './Today';
 import { Ago, Since } from './time';
 import { setPageTitle } from './title';
@@ -968,9 +967,9 @@ export function ContributePage() {
               <div className="card-body page-summary">
                 <p className="muted">
                   The issues offered to each contributor: those a planner offered, then the Todo issues nobody is
-                  assigned that carry a label of their areas (on the Priorities page). A claim counts as the assignment
-                  in the Hub: the issue leaves everyone else's offers and goes in the claimer's Today, until they let it
-                  go, you release it, or someone is assigned on GitHub.
+                  assigned that carry a label of their areas (on the Team page). A claim counts as the assignment in the
+                  Hub: the issue leaves everyone else's offers and goes in the claimer's Today, until they let it go,
+                  you release it, or someone is assigned on GitHub.
                 </p>
               </div>
             </section>
@@ -1018,8 +1017,8 @@ export function ContributePage() {
             ) : (
               <p className="empty">
                 No contributor yet: let someone sign in by their login, as contributor, on the{' '}
-                <a href={ACCESS_PATH} onClick={follow(ACCESS_PATH)}>
-                  Access page
+                <a href={teamPath('sources')} onClick={follow(teamPath('sources'))}>
+                  Team page
                 </a>
                 .
               </p>

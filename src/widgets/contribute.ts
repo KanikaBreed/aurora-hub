@@ -10,7 +10,7 @@ import type { Offered } from '../domain/contribute.js';
 import { linkedIssues } from '../domain/issue-refs.js';
 import { compareRanked, type Ranked, rank } from '../domain/priorities.js';
 import { isEpic } from './epics.js';
-import { type PrView, prView, queueEntries, type Snapshot } from './model.js';
+import { issuePlace, type PrView, prView, queueEntries, type Snapshot } from './model.js';
 import { buildYourWork, type YourWork } from './your-prs.js';
 
 export interface OfferedIssue {
@@ -19,7 +19,7 @@ export interface OfferedIssue {
   url: string;
   status: string | null;
   labels: string[];
-  /** The board's Priority, and the profile entry it matched: what placed it. */
+  /** The board's Priority, and the Focus item or area it matched: what placed it. */
   priority: string | null;
   entry: string | null;
   why: Offered;
@@ -73,7 +73,7 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 /**
  * One person's offered and own issues, and their PRs, as `snap` (the
- * reader's view) holds them. `roles`: theirs, for their profile's offers.
+ * reader's view) holds them. `roles`: theirs, for their areas' offers.
  */
 export function contributePerson(login: string, roles: readonly string[], snap: Snapshot): ContributePerson {
   const issueOf = new Map(snap.issues.map((i) => [i.number, i]));
@@ -90,6 +90,7 @@ export function contributePerson(login: string, roles: readonly string[], snap: 
         priority: i?.priority ?? null,
         priorityRank: i?.priorityRank ?? null,
         labels: b.labels,
+        ...issuePlace(i),
         since: b.createdAt ?? b.updatedAt ?? '',
       },
       entries,
@@ -106,9 +107,9 @@ export function contributePerson(login: string, roles: readonly string[], snap: 
       order,
     });
   }
-  // A planner's pick before the profile's suggestions, each in the queue's order.
+  // A planner's pick before their areas' suggestions, each in the queue's order.
   offered.sort(
-    (a, b) => Number(a.why.from === 'profile') - Number(b.why.from === 'profile') || compareRanked(a.order, b.order),
+    (a, b) => Number(a.why.from === 'area') - Number(b.why.from === 'area') || compareRanked(a.order, b.order),
   );
 
   const prs = snap.prs.filter((p) => !p.isBot);

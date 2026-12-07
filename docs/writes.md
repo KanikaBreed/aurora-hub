@@ -8,17 +8,19 @@ runs the Hub.
 
 ## The kinds
 
-| Kind         | What it does on GitHub                                                                                 | Made as                                                   | Asked by                                                                      | Switch (`hub.config.yaml`) |
-| ------------ | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------- | ----------------------------------------------------------------------------- | -------------------------- |
-| `assign`     | Assigns someone to an issue: their claim                                                               | the App                                                   | the person, claiming an issue offered to them (Contribute)                    | `writes.claims`            |
-| `unassign`   | Takes them off it: the claim let go                                                                    | the App                                                   | the claimer letting it go, a planner releasing it, or the Hub (a quiet claim) | `writes.claims`            |
-| `status`     | Moves the issue's board Status: Todo to In progress on a claim, back once let go                       | the App                                                   | the claimer, a planner releasing it, or the Hub (a quiet claim)               | `writes.status`            |
-| `comment`    | A fixed line on the issue: the Hub's on a quiet claim's release, or a claimer's "I'm taking this one." | the App, or the claimer ([as the person](#as-the-person)) | the Hub, or the claimer                                                       | `writes.claims`            |
-| `open-issue` | Opens an approved idea's Feature issue, its area labels                                                | the App                                                   | the team's votes (`aurora-hub`), or a planner's Try again                     | `writes.ideas`             |
+| Kind         | What it does on GitHub                                                                                    | Made as                                                   | Asked by                                                                      | Switch (`hub.config.yaml`) |
+| ------------ | --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------- | -------------------------- |
+| `assign`     | Assigns someone to an issue: their claim                                                                  | the App                                                   | the person, claiming an issue offered to them (Contribute)                    | `writes.claims`            |
+| `unassign`   | Takes them off it: the claim let go                                                                       | the App                                                   | the claimer letting it go, a planner releasing it, or the Hub (a quiet claim) | `writes.claims`            |
+| `status`     | Moves the issue's board Status: Todo to In progress on a claim, back once let go                          | the App                                                   | the claimer, a planner releasing it, or the Hub (a quiet claim)               | `writes.status`            |
+| `comment`    | A fixed line on the issue: the Hub's on a quiet claim's release, or a claimer's "I'm taking this one."    | the App, or the claimer ([as the person](#as-the-person)) | the Hub, or the claimer                                                       | `writes.claims`            |
+| `open-issue` | Opens an approved idea's Feature issue, its area labels                                                   | the App                                                   | the team's votes (`aurora-hub`), or a planner's Try again                     | `writes.ideas`             |
+| `reply`      | A person's own comment on an issue, from its panel; the summary before a close, why before a reopen       | the person ([as the person](#as-the-person))              | the person                                                                    | `writes.issues`            |
+| `close`      | Closes an issue as completed, not planned or a duplicate of another, after its summary; Done on the board | the App                                                   | a planner or a maintainer                                                     | `writes.issues`            |
+| `reopen`     | Reopens a closed issue, after why; back to Todo on the board                                              | the App                                                   | a planner or a maintainer                                                     | `writes.issues`            |
 
-Planned in #101, each in its own pull request: comments the person
-writes from the Hub, closing and reopening (Status Done on close), and a
-QA's report with its Pass or Fail. Nothing
+Planned in #101, each in its own pull request: a QA's report with its
+Pass or Fail, and agents' drafts. Nothing
 else: never a label, a merge, a workflow run, a milestone, a Priority, a
 board field but the Status, or a pull request's content (an idea's issue
 aside, below). An idea's issue follows the repository's issue rules
@@ -71,8 +73,10 @@ QA sorts it.
   is stored, so the Hub shows the change before the webhook comes back.
 - **The Team page's history** lists each write once it is settled: who
   asked (the Hub, for its own), what, and a link to the issue, or to the
-  comment it posted; a skipped or failed one says why. A cancelled one is
-  left out: nothing happened on GitHub.
+  comment it posted; a skipped or failed one says why, and so does a close
+  whose board GitHub refused. A cancelled one is left out, as nothing
+  happened on GitHub; but a close or a reopen cancelled after its comment
+  was posted is listed, with why.
 - **Only with the App.** With a personal token (no App) nothing is written,
   whatever the switches say.
 - **Off by default.** A switch turns its kinds on once the organisation
@@ -178,8 +182,10 @@ them: Settings › **Comment on GitHub as you** › Allow on GitHub.
   asks again (a token refused within a minute of its renewal is tried
   again first, GitHub may not know it everywhere yet); the comment it was for fails, said in the history, and the
   claim stays on the Hub.
-- **Used for one line only**: the claim's "I'm taking this one." (the
-  owner's wording), a `comment` written as them (`as_login`), queued
+- **Used for two things only**: what they post themselves from an issue's
+  panel (`reply`, [below](#from-the-issue-panel)), and the claim's "I'm
+  taking this one." (the owner's wording), a `comment` written as them
+  (`as_login`), queued
   before the claim's assignment and sent only when GitHub can't assign
   them without it (the owner's choice: a team member's claim leaves no
   comment), only for the claim still waiting for its assignment, on an
@@ -195,7 +201,47 @@ them: Settings › **Comment on GitHub as you** › Allow on GitHub.
   next sign-in). A comment queued when their leave ended fails, said in
   the history, and the claim stays on the Hub.
 - **Needs** the App, `secrets/user_token_key` ([deploy](deploy.md)) and
-  `writes.claims`: Settings offers it only then, and claims work as before
-  without it. With `writes.claims` off, an authorization given before can
+  `writes.claims` or `writes.issues`: Settings offers it only then, and
+  claims work as before without it. With both off, an authorization given before can
   still be stopped, and is still revoked when its giver leaves the team;
   without the key, the ones kept stay unused until it comes back.
+
+## From the issue panel
+
+With `writes.issues` on, the issue panel writes on GitHub, as the reader
+who let the Hub comment as them ([above](#as-the-person); without their
+leave, the panel leads to Settings). Done the way the Aurora Viewer's
+"Reply and close" says:
+
+- **Comment** (`reply`): anyone, on an issue their access shows them (the
+  owner's choice), in their own words, posted as them.
+- **Close**: planners and maintainers only (the owner's choice). The
+  summary first, as them (the panel starts it with the merged PRs that
+  name the issue: what fixed it, the tests, the version that has it), then
+  the App closes it as completed, not planned, or a duplicate of another
+  issue (GitHub's own duplicate link, GraphQL's `closeIssue`), and moves
+  the board's Status to Done with `writes.status` on (never out of Triage,
+  the QA's list). Never an epic (its sub-issues close it), nor while an
+  open PR closes or refers to the issue (its merge does): the panel says
+  why, the route answers 409, and the queue checks again before it sends.
+  A duplicate names an issue of the repository the Hub has. The close
+  waits for its summary: if that isn't posted, the issue stays open; one
+  not made after its summary is posted is in the history with why. The
+  assignment stays. A board GitHub refuses for good doesn't undo the
+  close: the history says it with the close; a try cut short after GitHub
+  closed it moves the board alone. Whether the board moves is decided
+  when it is asked (`writes.status` then).
+- **Reopen**: planners and maintainers only. Why first, as them, then the
+  App reopens it and moves the board's Status back to Todo from Done.
+- **The draft check** (`src/domain/draft-check.ts`) reads each comment as
+  it is written: one that names an AI assistant, says the work was
+  AI-assisted, or carries a Co-Authored-By line can't be posted until it
+  is taken out (the owner's choice); the server refuses it too (422, with
+  what it found). It has no way past: a comment that must name one (a bug
+  in a viewer feature built on an assistant, an avatar called Claude) is
+  written on GitHub. In English, facts only: the procedure's other rules
+  are the writer's.
+- **From the page only**: a session and the Hub's exact Origin, never a
+  token. An agent drafts; its human posts.
+- **Needs** the App, `secrets/user_token_key` and `writes.issues`; the
+  history lists each line, the comment linked.

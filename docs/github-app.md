@@ -39,16 +39,16 @@ Two ways, the same App either way:
 
 Repository:
 
-| Permission      | Access         | Why                                                                                                                                                                                                                                |
-| --------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Metadata        | Read           | required by GitHub                                                                                                                                                                                                                 |
-| Contents        | Read           | `TASKS.md`, `push` events                                                                                                                                                                                                          |
-| Pull requests   | Read           | PRs, reviews, merge queue                                                                                                                                                                                                          |
-| Issues          | Read and write | issues, PR comments, who commented on a QA's issue and when, milestones, crash reports (their body, read on arrival); write: a claim's assignment, a quiet claim's release comment, an approved idea's issue ([writes](writes.md)) |
-| Checks          | Read           | check runs and suites                                                                                                                                                                                                              |
-| Actions         | Read           | workflow runs and jobs, fork runs awaiting approval                                                                                                                                                                                |
-| Commit statuses | Read           | status contexts                                                                                                                                                                                                                    |
-| Administration  | **No access**  | only needed for live runner status; not granted: the Build health card works runners out from their jobs (Workflow job events)                                                                                                     |
+| Permission      | Access         | Why                                                                                                                                                                                                                                                                          |
+| --------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Metadata        | Read           | required by GitHub                                                                                                                                                                                                                                                           |
+| Contents        | Read           | `TASKS.md`, `push` events                                                                                                                                                                                                                                                    |
+| Pull requests   | Read           | PRs, reviews, merge queue                                                                                                                                                                                                                                                    |
+| Issues          | Read and write | issues, PR comments, who commented on a QA's issue and when, milestones, crash reports (their body, read on arrival); write: a claim's assignment, a quiet claim's release comment, an approved idea's issue, a close or a reopen from the issue panel ([writes](writes.md)) |
+| Checks          | Read           | check runs and suites                                                                                                                                                                                                                                                        |
+| Actions         | Read           | workflow runs and jobs, fork runs awaiting approval                                                                                                                                                                                                                          |
+| Commit statuses | Read           | status contexts                                                                                                                                                                                                                                                              |
+| Administration  | **No access**  | only needed for live runner status; not granted: the Build health card works runners out from their jobs (Workflow job events)                                                                                                                                               |
 
 Organisation:
 
@@ -96,8 +96,8 @@ the organisation's Projects: Read. Once the App's settings ask for Read
 and write, GitHub asks an organisation owner to accept the new
 permissions (organisation settings › GitHub Apps › the App › Review
 request); until then each write fails and the history says so. Switch
-the writes on in `hub.config.yaml` once accepted: `writes.claims` needs
-Issues, `writes.status` Projects.
+the writes on in `hub.config.yaml` once accepted: `writes.claims`,
+`writes.ideas` and `writes.issues` need Issues, `writes.status` Projects.
 
 The Hub finds the installation by itself (`GET /repos/{owner}/{repo}/installation`).
 

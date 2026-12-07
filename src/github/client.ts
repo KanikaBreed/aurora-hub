@@ -266,6 +266,10 @@ export interface AppClientOptions {
   privateKey: string;
   owner: string;
   repo: string;
+  /** The user token `login` let the Hub keep, to comment as them (src/auth/user-grants.ts). */
+  personToken?: (login: string) => Promise<string | null>;
+  /** GitHub refused that token (401: revoked on GitHub): false when the Hub keeps it, to try again. */
+  personRefused?: (login: string, token: string) => Promise<boolean>;
 }
 
 export interface AppClient extends GitHubApi {
@@ -298,7 +302,38 @@ export async function createAppClient(o: AppClientOptions): Promise<AppClient> {
     redeliver: async (id: number) => {
       await appRequest('POST /app/hook/deliveries/{delivery_id}/attempts', { delivery_id: id });
     },
-    writer: createWriter(request, o.owner, o.repo),
+    writer: createWriter(request, o.owner, o.repo, async (login) => {
+      const token = await o.personToken?.(login);
+      if (!token) return null;
+      // Their own quota: a gate of its own, made for this one request.
+      const send = rateLimitGate(new Octokit({ auth: token, userAgent: 'aurora-hub' }).request as unknown as Requester);
+      const refused = o.personRefused;
+      return refusedAsFinal(send, login, refused && ((l) => refused(l, token)));
+    }),
+  };
+}
+
+/**
+ * A person's requests: GitHub refusing their token (401, revoked on GitHub
+ * before it ran out) is told (`refused`: the Hub forgets it) and fails the
+ * write for good (403), never tried again for an hour; unless the Hub keeps
+ * it (`refused` false: just renewed), and the write is tried again.
+ */
+export function refusedAsFinal(
+  send: Requester,
+  login: string,
+  refused?: (login: string) => Promise<boolean>,
+): Requester {
+  return async (route, options) => {
+    try {
+      return await send(route, options);
+    } catch (err) {
+      if ((err as { status?: number }).status !== 401) throw err;
+      if (refused && !(await refused(login))) throw err;
+      throw Object.assign(new Error(`GitHub refused ${login}'s authorization: they allow it again in Settings`), {
+        status: 403,
+      });
+    }
   };
 }
 

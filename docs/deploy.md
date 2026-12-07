@@ -46,9 +46,20 @@ Then fill in `secrets/` (each a file, never in git):
 | `github_token`               | only without an App: a read-only token ("Without the App" in the guide) |
 | `github_client_secret`       | the App's (or OAuth App's) client secret, for sign-in                   |
 | `notify_webhook_urls`        | the Discord webhook URL(s), one per line (section 5)                    |
+| `user_token_key`             | a random key, made below: keeps the authorizations people give the Hub  |
 
 `session_secret`, `calendar_token`, `github_webhook_secret` and the
 database password are random values `init-secrets.sh` made: keep them.
+
+`user_token_key` encrypts the GitHub authorizations people give the Hub to
+comment as them ([writes](writes.md#as-the-person)). Make it once, on the
+server, and keep it: a new key loses every authorization (each person
+gives theirs again in Settings). Compose won't start without the file, so
+an existing deployment makes it before updating:
+
+```bash
+(umask 022; openssl rand -base64 32 > secrets/user_token_key)
+```
 
 The hub container runs as uid 65532, not as your user: each file in
 `secrets/`, and `hub.config.yaml`, must stay readable by others (mode 644,
@@ -174,12 +185,24 @@ ghcr.io` with a token that can only read packages, typed on the VM.
 
 Migrations run on start. The image never needs the database emptied.
 
+A version whose pull request has `!` in its title needs a step of yours
+first (the release notes list them under their `breaking` label). Since the
+Hub comments as the person (#101, PR 5), compose needs
+`secrets/user_token_key`, made once before updating to it (section 2):
+
+```bash
+(umask 022; openssl rand -base64 32 > secrets/user_token_key)
+```
+
 ## 8. Backups
 
 Proxmox Backup Server backs the VM up nightly. Everything in the database
 also lives on GitHub: to rebuild it, remove the volume and start again, and
 the first start fills it (only the notification states are lost, and the
-first run records them again without sending anything).
+first run records them again without sending anything). The Hub's own
+data is lost with it too: the planners' settings, the claims, the
+history, and the GitHub authorizations people gave it (each allows it again
+in Settings).
 
 ```bash
 docker compose down

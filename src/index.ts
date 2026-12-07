@@ -9,8 +9,10 @@ import { purgeExpiredSessions } from './auth/sessions.js';
 import { githubAccount } from './auth/sign-in-people.js';
 import { recheckSoon, seedConfigTeams, signInTeamsOf } from './auth/sign-in-teams.js';
 import { cachedTeamMembers, orgTeams, teamMembers, teamMembership } from './auth/team.js';
+import { type GrantOAuth, parseKey, UserGrants } from './auth/user-grants.js';
 import { githubAccess, loadConfig } from './config/config.js';
 import { issuesFresh, releaseQuietClaims } from './contribute/release.js';
+import { retryHubOnlyClaims } from './contribute/store.js';
 import { openDb } from './db/client.js';
 import { QUIET_RELEASE_DAYS } from './domain/contribute.js';
 import { type AppClient, createAppClient, createTokenClient, type GitHubApi } from './github/client.js';
@@ -114,6 +116,34 @@ const worker = new QueueWorker(
   (msg, err) => log.error({ err }, msg),
 );
 
+// Sign-in, and people's leave to comment as them: the App's user authorization.
+const oauth =
+  config.github.clientId && config.github.clientSecret
+    ? githubOAuth({
+        clientId: config.github.clientId,
+        clientSecret: config.github.clientSecret,
+        log: (msg, err) => log.warn({ err }, msg),
+      })
+    : null;
+/**
+ * People's leave to comment as them: kept with the App (a user token writes
+ * only where the App is installed) and a key to keep them with. Offered, and
+ * used, only with a write that needs it: a claim's "I'm taking this one."
+ * (`writes.claims`); with it off, those given before can still be stopped,
+ * and are revoked when someone leaves the team.
+ */
+let grants: UserGrants | null = null;
+if (access === 'app' && oauth && config.userTokenKey) {
+  try {
+    grants = new UserGrants(db, oauth as GrantOAuth, parseKey(config.userTokenKey), (msg, err) =>
+      log.warn({ err }, msg),
+    );
+  } catch (err) {
+    log.error({ err }, 'USER_TOKEN_KEY is not usable: the Hub keeps no authorization to comment as anyone');
+  }
+} else if (access === 'app' && switches.claims && !config.userTokenKey)
+  log.info("no USER_TOKEN_KEY: outside contributors' claims stay on the Hub until GitHub can assign them");
+
 // GitHub access: the App's installation token, or a read-only personal token.
 let gh: GitHubApi | null = null;
 let appClient: AppClient | null = null;
@@ -123,6 +153,8 @@ if (access === 'app') {
     privateKey: config.github.privateKey as string,
     owner: config.repo.owner,
     repo: config.repo.name,
+    personToken: (login) => (switches.claims && grants ? grants.tokenFor(login) : Promise.resolve(null)),
+    personRefused: async (login, token) => (grants ? grants.forget(login, token) : true),
   });
   gh = appClient;
   log.info('GitHub access: the App installation');
@@ -238,7 +270,13 @@ const app = await buildServer({
   status: { access, startedAt: new Date().toISOString() },
   webhookSecret: config.github.webhookSecret,
   onEnqueued: () => worker.wake(),
-  writes: { claims: switches.claims, status: switches.status, ideas: switches.ideas, queued: () => writer?.wake() },
+  writes: {
+    claims: switches.claims,
+    status: switches.status,
+    ideas: switches.ideas,
+    asPerson: switches.claims && !!grants,
+    queued: () => writer?.wake(),
+  },
   ideaAreas: config.ideas.areas,
   logger: log,
   widgets,
@@ -256,11 +294,15 @@ const app = await buildServer({
     org: config.signIn.org,
     teams: async () => (await signInTeams()).map((t) => t.team),
     sessionSecret: config.sessionSecret,
-    oauth:
-      config.github.clientId && config.github.clientSecret
-        ? githubOAuth({ clientId: config.github.clientId, clientSecret: config.github.clientSecret })
-        : null,
+    oauth,
     isMember: gh ? teamMembership(gh, config.signIn.org, signInTeams) : null,
+    grants,
+    grantsOffered: switches.claims,
+    onGranted: async (user) => {
+      const n = await retryHubOnlyClaims(db, user.login);
+      if (n) log.info({ login: user.login, claims: n }, 'claims held on the Hub tried again');
+      writer?.wake();
+    },
   },
 });
 {

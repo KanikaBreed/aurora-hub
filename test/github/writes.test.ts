@@ -3,6 +3,7 @@
 // a 200 answer failing it, and the comments.
 
 import { describe, expect, it } from 'vitest';
+import { refusedAsFinal } from '../../src/github/client.js';
 import { createWriter } from '../../src/github/writes.js';
 
 /** Answers each request with the next of `answers`, keeping what was sent. */
@@ -125,5 +126,62 @@ describe('the writer', () => {
     expect(await w.findComment(10, '<!-- aurora-hub write 7 -->', '2026-12-01T00:00:00.000Z')).toBe('u1');
     expect(sent[1]?.options).toMatchObject({ since: '2026-12-01T00:00:00.000Z' });
     expect(await w.findComment(10, '<!-- aurora-hub write 8 -->', '2026-12-01T00:00:00.000Z')).toBeNull();
+  });
+
+  it('posts a comment as a person with their own requests, and refuses one with no leave of theirs', async () => {
+    const app = requester();
+    const cleo = requester({ html_url: 'https://github.com/o/r/issues/10#issuecomment-2' });
+    const asked: string[] = [];
+    const w = createWriter(app.request, 'o', 'r', async (login) => {
+      asked.push(login);
+      return login === 'Cleo' ? cleo.request : null;
+    });
+    expect(await w.comment(10, "I'm taking this one.", 'Cleo')).toBe('https://github.com/o/r/issues/10#issuecomment-2');
+    expect(cleo.sent).toEqual([
+      {
+        route: 'POST /repos/{owner}/{repo}/issues/{issue_number}/comments',
+        options: { owner: 'o', repo: 'r', issue_number: 10, body: "I'm taking this one." },
+      },
+    ]);
+    // Never the App's own token for it.
+    expect(app.sent).toEqual([]);
+    await expect(w.comment(10, "I'm taking this one.", 'Dana')).rejects.toMatchObject({
+      status: 403,
+      message: "Dana doesn't let the Hub comment as them (Settings)",
+    });
+    expect(asked).toEqual(['Cleo', 'Dana']);
+    expect(app.sent).toEqual([]);
+  });
+
+  it("fails for good, and forgets the token, when GitHub refuses a person's token", async () => {
+    const forgotten: string[] = [];
+    const revokedOnGitHub = async () => {
+      throw Object.assign(new Error('Bad credentials'), { status: 401 });
+    };
+    const send = refusedAsFinal(revokedOnGitHub, 'Cleo', async (l) => {
+      forgotten.push(l);
+      return true;
+    });
+    await expect(send('POST /x', {})).rejects.toMatchObject({
+      status: 403,
+      message: "GitHub refused Cleo's authorization: they allow it again in Settings",
+    });
+    expect(forgotten).toEqual(['Cleo']);
+    // Anything else goes through as it came: the queue retries what GitHub didn't answer.
+    const down = refusedAsFinal(
+      async () => {
+        throw Object.assign(new Error('Bad gateway'), { status: 502 });
+      },
+      'Cleo',
+      async (l) => {
+        forgotten.push(l);
+        return true;
+      },
+    );
+    await expect(down('POST /x', {})).rejects.toMatchObject({ status: 502 });
+    expect(forgotten).toEqual(['Cleo']);
+    // A token the Hub keeps (just renewed): the 401 as it came, tried again by the queue.
+    const kept = refusedAsFinal(revokedOnGitHub, 'Cleo', async () => false);
+    await expect(kept('POST /x', {})).rejects.toMatchObject({ status: 401 });
   });
 });

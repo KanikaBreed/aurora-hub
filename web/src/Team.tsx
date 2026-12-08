@@ -328,34 +328,41 @@ function Roster({
                       <span className="team-name">{m.login}</span>
                       {wolf(m.roles) ? <Wolf size={18} /> : null}
                       <RoleTags roles={m.roles} reviewer={!!m.reviewer} />
+                      {m.areas.length || m.epics.length ? (
+                        <>
+                          <span className="team-dot" aria-hidden>
+                            ·
+                          </span>
+                          <span className="team-row-areas rule-tags">
+                            {m.areas.map((l) => (
+                              <span
+                                key={l}
+                                className={`tag ${m.shared.includes(l.toLowerCase()) ? 'tone-amber' : 'tone-muted'}`}
+                                title={m.shared.includes(l.toLowerCase()) ? 'Someone else has it too' : undefined}
+                              >
+                                {l}
+                                {m.shared.includes(l.toLowerCase()) ? (
+                                  <span className="visually-hidden">, someone else's too</span>
+                                ) : null}
+                              </span>
+                            ))}
+                            {m.epics.map(({ number: n, title }) => (
+                              <span
+                                key={`epic-${n}`}
+                                className={`tag ${m.sharedEpics.includes(n) ? 'tone-amber' : 'tone-muted'}`}
+                                title={title + (m.sharedEpics.includes(n) ? ', someone else has it too' : '')}
+                              >
+                                #{n}
+                                {m.sharedEpics.includes(n) ? (
+                                  <span className="visually-hidden">, someone else's too</span>
+                                ) : null}
+                              </span>
+                            ))}
+                          </span>
+                        </>
+                      ) : null}
                     </span>
                     <span className="team-row-line">{statusLine(m, access.teams)}</span>
-                  </span>
-                  <span className="team-row-areas rule-tags">
-                    {m.areas.map((l) => (
-                      <span
-                        key={l}
-                        className={`tag ${m.shared.includes(l.toLowerCase()) ? 'tone-amber' : 'tone-violet'}`}
-                        title={m.shared.includes(l.toLowerCase()) ? 'Someone else has it too' : undefined}
-                      >
-                        {l}
-                        {m.shared.includes(l.toLowerCase()) ? (
-                          <span className="visually-hidden">, someone else's too</span>
-                        ) : null}
-                      </span>
-                    ))}
-                    {m.epics.map(({ number: n, title }) => (
-                      <span
-                        key={`epic-${n}`}
-                        className={`tag ${m.sharedEpics.includes(n) ? 'tone-amber' : 'tone-violet'}`}
-                        title={title + (m.sharedEpics.includes(n) ? ', someone else has it too' : '')}
-                      >
-                        #{n}
-                        {m.sharedEpics.includes(n) ? (
-                          <span className="visually-hidden">, someone else's too</span>
-                        ) : null}
-                      </span>
-                    ))}
                   </span>
                   <WeekCell reviewer={m.reviewer} />
                   <span className="team-row-seen muted">

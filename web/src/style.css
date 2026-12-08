@@ -3889,7 +3889,7 @@ label.group-row {
 }
 .team-row {
   display: grid;
-  grid-template-columns: auto minmax(0, 2fr) minmax(0, 1.4fr) 132px 84px auto;
+  grid-template-columns: auto minmax(0, 1fr) 132px 84px auto;
   align-items: center;
   gap: var(--sp-3);
   width: 100%;
@@ -3931,7 +3931,10 @@ label.group-row {
   white-space: nowrap;
 }
 .team-row-areas {
-  min-width: 0;
+  display: contents;
+}
+.team-dot {
+  color: var(--muted);
 }
 .team-row-seen {
   font-size: var(--fs-13);
@@ -3961,11 +3964,10 @@ label.group-row {
   background: var(--amber);
 }
 @media (max-width: 860px) {
-  /* Narrow: the name and its line, then last seen; the rest is in the sheet. */
+  /* Narrow: the name line (wrapping its tags) and the status line, then last seen; the weekly reviews are in the sheet. */
   .team-row {
     grid-template-columns: auto minmax(0, 1fr) auto auto;
   }
-  .team-row-areas,
   .team-row .team-week {
     display: none;
   }

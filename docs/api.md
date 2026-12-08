@@ -483,13 +483,13 @@ its issue stands while there is none (`queued`, `sending`, `failed` with
 
 ## Priorities
 
-| Request                            | Returns                                                                                                           | Token |
-| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ----- |
-| `GET /api/priorities`              | The Focus (as set, its items by name, why it ended), reviews first, the people and their areas, history: planners | read  |
-| `POST /api/priorities/preview`     | `{"focus"?,"reviewsFirst"?,"areas"?}` → `{up, limited}`, the order they give: planners                            | read  |
-| `PUT /api/priorities/focus`        | `{"focus":{…}\|null}`: sets or clears the Focus: planners                                                         | no    |
-| `PUT /api/priorities/reviews`      | `{"first":true\|false}`: the PRs to review before new work: planners                                              | no    |
-| `PUT /api/priorities/areas/:login` | `{"labels":[…]}`: someone's areas (none removes them) → `{overlaps}`: planners                                    | no    |
+| Request                            | Returns                                                                                                                                             | Token |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
+| `GET /api/priorities`              | The Focus (as set, its items by name, why it ended), reviews first, the people and their areas, history: planners                                   | read  |
+| `POST /api/priorities/preview`     | `{"focus"?,"reviewsFirst"?,"areas"?,"areaEpics"?}` → `{up, limited}`, the order they give: planners                                                 | read  |
+| `PUT /api/priorities/focus`        | `{"focus":{…}\|null}`: sets or clears the Focus: planners                                                                                           | no    |
+| `PUT /api/priorities/reviews`      | `{"first":true\|false}`: the PRs to review before new work: planners                                                                                | no    |
+| `PUT /api/priorities/areas/:login` | `{"labels":[…],"epics"?:[…]}`: someone's areas (none removes them; no `epics`: theirs kept) → `{overlaps}`, and `epicOverlaps` with epics: planners | no    |
 
 A Focus is `{"items":[…],"follow":false,"only":false,"endsAt":"…","untilMilestone":n}`:
 up to three items in order, each `{"label":"bug"}`, `{"milestone":4}` or
@@ -497,7 +497,9 @@ up to three items in order, each `{"label":"bug"}`, `{"milestone":4}` or
 (a time to come) or when milestone `untilMilestone` (an open one) closes,
 one of them needed unless `follow` (the oldest open milestone, no items).
 An epic is an open epic on the board. Areas are
-labels in order; `overlaps` (`[{label, owner}]`) names the labels someone
+labels in order, and `epics`, numbers in order: an epic new to them is an
+open epic on the board (the error names the ones that aren't); one of
+theirs that has closed since may stay until removed; `overlaps` (`[{label, owner}]`) names the labels someone
 else's areas have too: a warning, not refused. The preview without `focus`
 uses the Focus in force, with `null` none.
 

@@ -158,12 +158,17 @@ A rule gives each kind a level:
 PRs and issues have two levels more, between all and their own:
 
 - **Their own and areas**: their own, and those carrying one of the labels
-  of their [areas](priorities.md#areas). A PR counts its own labels and
-  those of the issues it closes or refers to.
+  of their [areas](priorities.md#areas), or under one of their areas'
+  epics. A PR counts its own labels and those of the issues it closes or
+  refers to, and those issues' epics (or an epic it closes itself).
 - **Their own, areas and Focus**: the same, and those the team's
   [Focus](priorities.md#the-focus) names while it holds: a label, a
   milestone or an epic, matched as the Focus orders the work (a PR by its
   issues' milestones and epics too). An ended Focus names nothing.
+
+An epic of someone's areas is shown to them whatever their level, as an
+issue offered to them is: a planner gave it to them, and their "Your epics"
+names it. What sits under it still follows their level.
 
 A planner changing someone's areas, or the Focus, changes what they see at
 the next update of the pages.

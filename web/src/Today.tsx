@@ -14,6 +14,7 @@ import {
 } from '@tabler/icons-react';
 import { useMutation } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useState } from 'react';
+import { movingOf, useStars } from './Highlight';
 import { useOpenIssue } from './IssuePanel';
 import { MyEpics } from './MyEpics';
 import { put } from './Priorities';
@@ -33,7 +34,7 @@ import type {
   WorkModel,
 } from './types';
 import { useViewAs } from './viewAs';
-import { forMoreDays, prReason, reasonOf, recordWords, Tag, WorkRow } from './WorkRow';
+import { forMoreDays, HighlightMark, prReason, reasonOf, recordWords, Tag, WorkRow } from './WorkRow';
 import { focusText, useWidget } from './widgets';
 
 /** The PRs held for their reviewer of record named under Up next; the rest counted, so it stays a note. */
@@ -63,6 +64,8 @@ export function TodayPage() {
   const { view, hats } = useRoleView();
   const data = whole && todayIn(whole, view, hats);
   const viewAs = !!useViewAs();
+  // A planner's stars: every highlight, theirs to change; not under View as, where the page is someone else's.
+  const starOf = useStars();
   useEffect(() => {
     setPageTitle('Today');
     return () => {
@@ -105,12 +108,26 @@ export function TodayPage() {
         ) : null}
       </ul>
     ) : null;
-  // An open issue of their areas, or one a planner offered them: claimed from its row; not under View as,
-  // where it would be the planner's.
+  // An open issue of their areas, one a planner offered them, or one highlighted for them with nobody on it:
+  // claimed from its row; not under View as, where it would be the planner's.
   const claimOf = (i: WorkItem) =>
-    (i.reason === 'area-open' || i.reason === 'offered') && i.issue && !viewAs ? (
+    (i.reason === 'area-open' || i.reason === 'offered' || i.flags.claimable) && i.issue && !viewAs ? (
       <ClaimButton n={i.issue.number} />
     ) : null;
+  // At a row's end: its Claim, then a planner's star.
+  const endOf = (i: WorkItem) => {
+    const n = itemNumber(i);
+    const star = i.pr || i.issue ? starOf(n, itemTitle(i)) : null;
+    const claim = claimOf(i);
+    return claim || star ? (
+      <>
+        {claim}
+        {star}
+      </>
+    ) : null;
+  };
+  // Only the highest Priority with a highlight moves, across Act now and Up next.
+  const moving = movingOf([...act, ...next]);
   return (
     <main className="page today">
       <p className="today-lead">
@@ -137,7 +154,7 @@ export function TodayPage() {
             note={first ? (rest.length ? `${rest.length} more` : null) : null}
             empty={first ? 'Nothing else waits on you now.' : 'Nothing waits on you now.'}
           >
-            {rest.length ? <WorkList items={rest} roles={data.tagRoles} /> : null}
+            {rest.length ? <WorkList items={rest} roles={data.tagRoles} end={endOf} moving={moving} /> : null}
           </Stage>
           <Stage
             id="next"
@@ -158,7 +175,7 @@ export function TodayPage() {
           >
             {next.length || reviewNotes ? (
               <>
-                {next.length ? <WorkList items={next} roles={data.tagRoles} end={claimOf} /> : null}
+                {next.length ? <WorkList items={next} roles={data.tagRoles} end={endOf} moving={moving} /> : null}
                 {reviewNotes}
               </>
             ) : null}
@@ -175,7 +192,7 @@ export function TodayPage() {
                     </span>
                   </summary>
                   <p className="hint">{HINTS[g.id]}</p>
-                  <WorkList items={g.items} roles={data.tagRoles} />
+                  <WorkList items={g.items} roles={data.tagRoles} end={endOf} />
                 </details>
               ))}
               {data.parked ? (
@@ -320,7 +337,10 @@ function NextAction({ item: i, roles }: { item: WorkItem; roles: boolean }) {
           Next action
           {roles ? <Tag title="Which of your hats">{ROLE_NAME[i.role]}</Tag> : null}
         </h2>
-        <p className="next-what">{reason.text}</p>
+        <p className="next-what">
+          {reason.text}
+          {i.rank?.highlight ? <HighlightMark note={i.rank.highlight.note} /> : null}
+        </p>
         <p className="next-on">
           {itemTitle(i)}
           {n ? <span className="muted"> #{n}</span> : null}
@@ -527,6 +547,7 @@ export function WorkList({
   theirs = false,
   actions,
   end,
+  moving,
 }: {
   items: WorkItem[];
   roles?: boolean;
@@ -535,11 +556,13 @@ export function WorkList({
   actions?: (item: WorkItem) => ReactNode;
   /** A control at the row's very end, after its tags and age (Today's Claim). */
   end?: (item: WorkItem) => ReactNode;
+  /** Whether a highlighted row moves (web/src/Highlight.tsx `movingOf`): none, without. */
+  moving?: (item: WorkItem) => boolean;
 }) {
   return (
     <ul className="rows">
       {items.map((i) => (
-        <ItemRow key={i.key} item={i} roles={roles} theirs={theirs} end={end?.(i)}>
+        <ItemRow key={i.key} item={i} roles={roles} theirs={theirs} end={end?.(i)} moving={moving?.(i) ?? false}>
           {actions?.(i)}
         </ItemRow>
       ))}
@@ -627,12 +650,14 @@ function ItemRow({
   roles,
   theirs,
   end,
+  moving = false,
   children,
 }: {
   item: WorkItem;
   roles: boolean;
   theirs: boolean;
   end?: ReactNode;
+  moving?: boolean;
   children?: ReactNode;
 }) {
   const reason = reasonOf(i, theirs);
@@ -675,6 +700,8 @@ function ItemRow({
       age={i.age}
       sinceTitle="Waiting since"
       end={end}
+      highlight={i.rank?.highlight ?? null}
+      moving={moving}
     >
       {children}
     </WorkRow>

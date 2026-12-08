@@ -752,6 +752,19 @@ describe('the open issues of a dev’s areas', () => {
       ),
     });
     expect(next(buildMyWork('alice', lots, DEV))).toEqual(many.slice(0, 10).map((n) => `issue-${n}`));
+    // Behind ten High ones, one without a Priority highlighted, for her or for everyone: the cap never
+    // cuts it, and it shows once.
+    const highs = s(areas(true), {
+      issues: many.map((n) => issue(n, n < 110 ? 'High' : null, { ...free, labels: ['ui'] })),
+      board: lots.board,
+    });
+    expect(next(buildMyWork('alice', highs, DEV))).not.toContain('issue-111');
+    for (const people of [['alice'], []]) {
+      const lit = { number: 111, note: null, for: people, setBy: 'pm', setAt: '2026-12-07T00:00:00Z' };
+      const kept = next(buildMyWork('alice', { ...highs, priorities: areas(true, { highlights: [lit] }) }, DEV));
+      expect(kept.filter((k) => k === 'issue-111')).toHaveLength(1);
+      expect(kept).toHaveLength(11);
+    }
   });
 
   it('offers a maintainer them too, whatever else their teams give', () => {
@@ -860,5 +873,68 @@ describe('reviewers and reviewer of record', () => {
     });
     expect(item(buildMyWork('alice', late, DEV), 'pr-5')?.flags.record).toBeUndefined();
     expect(reviewHold('alice', late).held.map((h) => h.number)).not.toContain(5);
+  });
+});
+
+describe('highlights', () => {
+  const lit = (n: number, people: string[] = []) => ({
+    number: n,
+    note: null,
+    for: people,
+    setBy: 'pm',
+    setAt: '2026-12-07T00:00:00Z',
+  });
+  const withLit = (highlights: ReturnType<typeof lit>[], o: Partial<TeamPriorities> = {}, s: Partial<Snapshot> = {}) =>
+    snap({ priorities: { focus: null, reviewsFirst: false, areas: {}, highlights, ...o }, ...s });
+
+  it('moves a highlight for everyone to the top of its Priority in her Up next, said in its rank', () => {
+    expect(stages(buildMyWork('alice', withLit([]), DEV)).next).toEqual([
+      'issue-30',
+      'issue-34',
+      'issue-38',
+      'pr-5',
+      'pr-8',
+    ]);
+    const m = buildMyWork('alice', withLit([lit(8)]), DEV);
+    expect(item(m, 'pr-8')?.rank?.highlight).toEqual({ note: null, personal: false });
+    // pr-8 has no Priority: first of those with none, after the Urgent issues.
+    expect(stages(m).next).toEqual(['issue-30', 'issue-34', 'pr-8', 'issue-38', 'pr-5']);
+  });
+
+  it('brings an issue highlighted for her, not hers, into her Up next with Claim; the others get nothing', () => {
+    const free = { assignees: [] as string[] };
+    const s = (people: string[]) =>
+      withLit(
+        [lit(70, people)],
+        {},
+        {
+          issues: [...snap().issues, issue(70, 'High', free)],
+          board: [...snap().board, board(70, 'Todo', free)],
+        },
+      );
+    expect(item(buildMyWork('alice', s(['alice']), DEV), 'issue-70')).toMatchObject({
+      stage: 'next',
+      reason: 'highlighted',
+      relation: 'highlight',
+      flags: { claimable: true },
+    });
+    expect(item(buildMyWork('alice', s(['bob']), DEV), 'issue-70')).toBeUndefined();
+    // Focus only leaves it out, as anything outside the Focus.
+    const only = withLit([lit(70, ['alice'])], focusOnly('audio'), {
+      issues: [...snap().issues, issue(70, 'High', free)],
+      board: [...snap().board, board(70, 'Todo', free)],
+    });
+    expect(item(buildMyWork('alice', only, DEV), 'issue-70')).toBeUndefined();
+  });
+
+  it('gives her a PR highlighted for her to review, past the reviewers named', () => {
+    // pr-5 is bob's, ready for review; carol alone reviews.
+    const routed = withLit([], { reviewers: { carol: [] } });
+    expect(item(buildMyWork('alice', routed, DEV), 'pr-5')).toBeUndefined();
+    const named = withLit([lit(5, ['alice'])], { reviewers: { carol: [] } });
+    expect(item(buildMyWork('alice', named, DEV), 'pr-5')).toMatchObject({
+      reason: 'next-review',
+      rank: { highlight: { note: null, personal: true } },
+    });
   });
 });

@@ -44,6 +44,8 @@ import { sessionWhy } from '../domain/plain-words.js';
 import { PR_SLOT_LABEL } from '../domain/pr-slots.js';
 import {
   compareRanked,
+  highlightOf,
+  highlightsFor,
   isReviewEntry,
   type ProfileEntry,
   type Ranked,
@@ -60,6 +62,7 @@ import {
   focusView,
   isOutside,
   issuePlace,
+  namedFor,
   nextReviews,
   type PrView,
   prRankInputOf,
@@ -129,6 +132,7 @@ export const REASON_CODES = [
   'claimed',
   'area-open',
   'offered',
+  'highlighted',
   // flight
   'in-progress',
   'awaits-decision',
@@ -167,9 +171,20 @@ export interface WorkItem {
   kind: 'pr' | 'issue' | 'test' | 'session' | 'task';
   /**
    * What the person is to it; `area`: open in a dev's Areas, nobody on it, for
-   * them to claim; `offered`: a planner offered it to them, nobody on it yet.
+   * them to claim; `offered`: a planner offered it to them, nobody on it yet;
+   * `highlight`: a planner highlighted it for them by name.
    */
-  relation: 'author' | 'reviewer' | 'assignee' | 'claimer' | 'area' | 'offered' | 'qa' | 'maintainer' | 'planner';
+  relation:
+    | 'author'
+    | 'reviewer'
+    | 'assignee'
+    | 'claimer'
+    | 'area'
+    | 'offered'
+    | 'highlight'
+    | 'qa'
+    | 'maintainer'
+    | 'planner';
   /** Which hat it belongs to, for the role tags and the role homes. */
   role: Role;
   stage: Stage;
@@ -179,11 +194,20 @@ export interface WorkItem {
   since: string | null;
   age: Age;
   /** What placed it, as My queue shows it (no time: `since` gives it); null for a session or a task. */
-  rank: Pick<RankWhy, 'priority' | 'label' | 'review'> | null;
+  rank: Pick<RankWhy, 'priority' | 'label' | 'review' | 'highlight'> | null;
   /** Focus only left it out of act or next: parked, counted. */
   limited: boolean;
   /** `record`: a PR to review whose reviewer of record they are. */
-  flags: { urgent?: true; quiet?: true; conflict?: true; contributor?: true; firstPr?: true; record?: true };
+  /** `claimable`: an issue highlighted for them nobody is assigned to or claiming, theirs to claim. */
+  flags: {
+    urgent?: true;
+    quiet?: true;
+    conflict?: true;
+    contributor?: true;
+    firstPr?: true;
+    record?: true;
+    claimable?: true;
+  };
   /** Someone else the item is about: a planner's items name whom it blocks. */
   person: string | null;
   pr: PrView | null;
@@ -258,6 +282,7 @@ const rankOf = (o: Ranked): WorkItem['rank'] => ({
   priority: o.why.priority,
   label: o.why.label,
   review: o.why.review,
+  ...(o.why.highlight ? { highlight: o.why.highlight } : {}),
 });
 
 const byRank = (a: Draft, b: Draft) =>
@@ -309,8 +334,16 @@ export function buildMyWork(login: string, snap: Snapshot, who: WorkFor = {}): M
   // Everything that is neither a test, a maintainer's nor a planner's: their own hat.
   const hat: Role = roles.includes('dev') || !roles.includes('contributor') ? 'dev' : 'contributor';
   const entries = queueEntries(l, snap);
-  const prInput = prRankInputOf(snap);
-  const reviewInput = prRankInputOf(snap, true);
+  // What the planners highlight for them: first of its Priority, wherever it shows.
+  const lit = highlightsFor(l, snap.priorities);
+  const lift =
+    (input: (p: SnapshotPr) => RankInput) =>
+    (p: SnapshotPr): RankInput => {
+      const highlight = highlightOf(lit, p.number);
+      return highlight ? { ...input(p), highlight } : input(p);
+    };
+  const prInput = lift(prRankInputOf(snap));
+  const reviewInput = lift(prRankInputOf(snap, true));
   const prs = snap.prs.filter((p) => !p.isBot);
   const open = prs.filter((p) => !p.state.hidden);
   const mine = prs.filter((p) => same(p.author, login));
@@ -383,7 +416,15 @@ export function buildMyWork(login: string, snap: Snapshot, who: WorkFor = {}): M
   const issueOf = new Map(snap.issues.map((i) => [i.number, i]));
   const issueInput = (n: number, labels: string[], since: string): RankInput => {
     const i = issueOf.get(n);
-    return { priority: i?.priority ?? null, priorityRank: i?.priorityRank ?? null, labels, ...issuePlace(i), since };
+    const highlight = highlightOf(lit, n);
+    return {
+      priority: i?.priority ?? null,
+      priorityRank: i?.priorityRank ?? null,
+      labels,
+      ...issuePlace(i),
+      since,
+      ...(highlight ? { highlight } : {}),
+    };
   };
   const issueView = (n: number, title: string, url: string, status: string | null) => ({
     number: n,
@@ -635,8 +676,40 @@ export function buildMyWork(login: string, snap: Snapshot, who: WorkFor = {}): M
       }),
     );
   }
-  // Each in its own order, then merged: the next reviews keep theirs; their own, a planner's picks, their areas'.
-  const offered = [...picked.sort(byRank), ...areaOpen.sort(byRank).slice(0, AREA_OPEN_COUNT)];
+  // An issue the planners highlight for them by name joins Up next, theirs or
+  // not, unless it already shows elsewhere; with Claim while nobody is on it.
+  // What Focus only leaves out stays out, as for the areas.
+  const taken = new Set(
+    [...act, ...issues, ...picked, ...areaOpen, ...flight, ...others, ...parked, ...limited].map((d) => d.key),
+  );
+  const named: Draft[] = [];
+  const anyClaim = new Set((snap.claims ?? []).map((c) => c.number));
+  for (const n of namedFor(l, snap)) {
+    const b = onBoard.get(n);
+    if (!b || isEpic(b) || taken.has(`issue-${n}`) || b.assignees.some((a) => same(a, login))) continue;
+    const since = b.createdAt ?? b.updatedAt ?? NO_TIME;
+    const input = issueInput(n, b.labels, since);
+    if (!withinLimits(input, entries)) continue;
+    const free = !b.assignees.length && !anyClaim.has(n);
+    named.push(
+      base({
+        key: `issue-${n}`,
+        kind: 'issue',
+        relation: 'highlight',
+        role: hat,
+        reason: 'highlighted',
+        why: 'highlighted for you',
+        since,
+        order: rank(input, entries),
+        issue: issueView(n, b.title, b.url, b.boardStatus),
+        ...(free ? { flags: { claimable: true as const } } : {}),
+      }),
+    );
+  }
+  // Each in its own order, then merged: the next reviews keep theirs; their own, what the planners
+  // highlighted for them, a planner's picks, their areas' (capped, but never a highlighted one).
+  const areas = areaOpen.sort(byRank).filter((d, k) => k < AREA_OPEN_COUNT || d.order.highlighted);
+  const offered = [...named.sort(byRank), ...picked.sort(byRank), ...areas];
   next.push(...merge(reviews, [...issues.sort(byRank), ...offered], byRank));
 
   // In flight: a reporter's task with commits and no PR; after openPrDays, it asks for one.
@@ -737,6 +810,7 @@ function plannerItems(
   const out: Draft[] = [];
   // The planner's own order is the project's: no Focus or area places these.
   const none: ProfileEntry[] = [];
+  const lit = highlightsFor(login, snap.priorities);
   const staleMs = snap.staleDays * 86_400_000;
   const ago = (t: string | null | undefined) => (t ? now.getTime() - Date.parse(t) : 0);
   const issueOf = new Map(snap.issues.map((i) => [i.number, i]));
@@ -937,7 +1011,14 @@ function plannerItems(
         reason: 'stuck-pr',
         why: `stuck: ${place.why}`,
         person: p.author,
-        order: rank({ ...prRankInputOf(snap)(p), since: place.since ?? NO_TIME }, none),
+        order: rank(
+          {
+            ...prRankInputOf(snap)(p),
+            highlight: highlightOf(lit, p.number),
+            since: place.since ?? NO_TIME,
+          },
+          none,
+        ),
       }),
     );
   }

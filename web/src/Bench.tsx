@@ -9,12 +9,15 @@
 import { IconDownload } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
 import { askedForSteps } from '../../src/domain/pr-description';
+import { follow } from './route';
 import { Since } from './time';
 import type { BenchItem, BenchModel } from './types';
+import { useViewAs } from './viewAs';
 import { WorkRow } from './WorkRow';
 
 export function Bench({ bench, done, days }: { bench: BenchModel; done: number; days: number }) {
   const { ready, notInBuild, coming, latest } = bench;
+  const viewed = useViewAs();
   return (
     <div className="bench">
       <p className="muted bench-lead">
@@ -60,6 +63,21 @@ export function Bench({ bench, done, days }: { bench: BenchModel; done: number; 
           )}
         </div>
       </section>
+      {bench.elsewhere.length && !viewed ? (
+        // No longer on the bench (closed, or given to someone else): theirs to finish or drop.
+        <p className="bench-elsewhere">
+          Tests left under way:{' '}
+          {bench.elsewhere.map((e, k) => (
+            <span key={e.number}>
+              {k ? ', ' : ''}
+              <a href={`/qa/test/${e.number}`} onClick={follow(`/qa/test/${e.number}`)}>
+                #{e.number}
+              </a>
+              {e.total ? ` (${e.done} of ${e.total})` : ''}
+            </span>
+          ))}
+        </p>
+      ) : null}
       <div className="bench-grid">
         <div className="bench-main">
           <BenchSection
@@ -91,6 +109,12 @@ export function Bench({ bench, done, days }: { bench: BenchModel; done: number; 
                 sinceTitle="Fix merged"
               >
                 <TestSteps i={i} />
+                {/* A run started while it was ready (a build pulled since): it carries on. */}
+                {i.run ? (
+                  <p className="bench-links">
+                    <TestLink i={i} always={false} />
+                  </p>
+                ) : null}
               </WorkRow>
             ))}
           </BenchSection>
@@ -113,7 +137,13 @@ export function Bench({ bench, done, days }: { bench: BenchModel; done: number; 
                   .join(' · ')}
                 since={i.since}
                 sinceTitle="Since"
-              />
+              >
+                {i.run ? (
+                  <p className="bench-links">
+                    <TestLink i={i} always={false} />
+                  </p>
+                ) : null}
+              </WorkRow>
             ))}
           </BenchSection>
         </div>
@@ -241,6 +271,7 @@ function ReadyRow({ i }: { i: BenchItem }) {
     >
       <TestSteps i={i} />
       <p className="bench-links">
+        <TestLink i={i} />
         <a href={i.url} target="_blank" rel="noreferrer">
           Report on GitHub
         </a>
@@ -288,5 +319,20 @@ function TestSteps({ i }: { i: BenchItem }) {
         ))}
       </ol>
     </details>
+  );
+}
+
+/**
+ * The way to the issue's test page (web/src/TestRun.tsx): Start test, or
+ * how far the run under way is. Not under View as: that bench is read only.
+ */
+function TestLink({ i, always = true }: { i: BenchItem; always?: boolean }) {
+  const viewed = useViewAs();
+  if (viewed || (!always && !i.run)) return null;
+  const path = `/qa/test/${i.number}`;
+  return (
+    <a className={`button bench-test-link${i.run ? '' : ' primary'}`} href={path} onClick={follow(path)}>
+      {i.run ? `Continue test${i.run.total ? ` · ${i.run.done} of ${i.run.total}` : ''}` : 'Start test'}
+    </a>
   );
 }

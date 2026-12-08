@@ -210,6 +210,9 @@ in eleven pull requests; 1 to 3 don't depend on the writes.
   - ⬜ Later: the Allow page's answer is refused if a proxy in front sends `Referrer-Policy: no-referrer` (the browser then sends `Origin: null`), as `/auth/grant` already is.
   - ⬜ Later: the Hub must be served at the root of its address: an issuer with a path would need the metadata under `/.well-known/oauth-authorization-server/<path>`.
   - ⬜ Later: a client metadata document's host is looked up before it is fetched, and again by the fetch: a name that changes in between could reach an address inside the Hub's network.
+- 🟡 A claim's assignment is always tried ([#101](https://github.com/Marakiinfinity/aurora-hub/issues/101), [PR #127](https://github.com/Marakiinfinity/aurora-hub/pull/127); task `assign-always-tried`): GitHub's "can they be assigned?" check answered the App 404 for a maintainer it would take, so claims stayed `hub-only` with nothing sent; the App now sends the assignment whatever the check says and decides on GitHub's answer: assigned, a refusal failed with GitHub's own words, or an assignee GitHub left off, explained by the check (the person's case, skipped, or the installation's, failed); the Hub logs the installation's granted permissions at start and warns for each write switched on whose permission it lacks.
+  - Check on the deployment: a fresh claim (Never mind, then claim again) assigns its claimer on GitHub; the start log lists `"issues":"write"`.
+  - ⬜ Later: the claimer's "I'm taking this one." still asks GitHub's check first; if it answers the App 404 for someone it would take, a team member who gave their leave gets the comment too.
 
 ## Ideas
 

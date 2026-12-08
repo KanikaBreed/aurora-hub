@@ -259,7 +259,7 @@ describe('the areas and focus levels', () => {
     expect(cleanRule({ ...rule(all, all, 'none'), qa: 'areas' })).toBe('QA: the level is all, mine or none');
     expect(cleanExceptions({ prs: { level: 'focus' }, qa: 'focus' })).toMatch(/^QA:/);
     expect(describeRule(rule(focus, areas, 'none'))).toBe(
-      'PRs their own, areas and Focus, issues their own and areas, QA none',
+      'PRs their own, labels and Team Focus, issues their own and labels, QA none',
     );
   });
 

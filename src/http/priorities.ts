@@ -146,7 +146,7 @@ function focusWords(f: FocusInput, snap: Snapshot): string {
   ]
     .filter(Boolean)
     .join(' or ');
-  return `${what}${until ? ` ${until}` : ''} (${f.only ? 'Focus only' : 'Focus first'})`;
+  return `${what}${until ? ` ${until}` : ''} (${f.only ? 'Team Focus only' : 'Team Focus first'})`;
 }
 
 /** A duty from a request: null to clear it, undefined when it isn't one. */
@@ -268,7 +268,7 @@ export async function registerPriorities(app: FastifyInstance, o: PrioritiesOpti
 
   app.put('/api/priorities/focus', plannerWrite, async (req, reply) => {
     const raw = (req.body as { focus?: unknown } | undefined)?.focus;
-    if (raw === undefined) return reply.code(400).send({ error: 'focus: a Focus, or null to clear it' });
+    if (raw === undefined) return reply.code(400).send({ error: 'focus: a Team Focus, or null to clear it' });
     if (raw === null) {
       await setFocus(o.db, null, user(req).login, '');
     } else {
@@ -454,7 +454,7 @@ export async function registerPriorities(app: FastifyInstance, o: PrioritiesOpti
     }
     // None for someone with none: nothing to do.
     if (!(await setAreas(o.db, login, labels, user(req).login, epics)) && (labels.length || epics.length))
-      return reply.code(404).send({ error: `${login} has no areas` });
+      return reply.code(404).send({ error: `${login} has no assigned labels or epics` });
     changed();
     // Two people sharing a label or an epic is allowed: the page warns.
     const { areas, areaEpics } = await loadTeamPriorities(o.db);

@@ -1,13 +1,23 @@
 // How a reviewer's weekly review duty reads (web/src/duty.ts).
 
 import { describe, expect, it } from 'vitest';
-import { dutyHint, dutyShort, ISSUES_FIRST, issueFold, weekCount, weekWords } from '../../web/src/duty.js';
+import {
+  DUTY_NAMES,
+  dutyHint,
+  dutyShort,
+  ISSUES_FIRST,
+  issueFold,
+  weekCount,
+  weekLeft,
+  weekWords,
+} from '../../web/src/duty.js';
 
 describe('the review duty in words', () => {
   it('says the duty in a few words', () => {
-    expect(dutyShort({ kind: 'most' })).toBe('as many as they can');
-    expect(dutyShort({ kind: 'atLeast', count: 20 })).toBe('at least 20');
-    expect(dutyShort({ kind: 'upTo', count: 5 })).toBe('up to 5');
+    expect(dutyShort({ kind: 'most' })).toBe('always first');
+    expect(dutyShort({ kind: 'atLeast', count: 20 })).toBe('goal of 20');
+    expect(dutyShort({ kind: 'upTo', count: 5 })).toBe('limit of 5');
+    expect(Object.values(DUTY_NAMES)).toEqual(['Off', 'Always First', 'Goal', 'Limit']);
   });
 
   it("says where the week stands, a reached goal said so, no count to reach for 'as many as they can'", () => {
@@ -22,9 +32,19 @@ describe('the review duty in words', () => {
   });
 
   it('says what each duty does with the number given', () => {
-    expect(dutyHint('atLeast', 20)).toMatch(/until 20 are reviewed this week, then in the team's order/);
-    expect(dutyHint('upTo', 5)).toMatch(/^Once 5 are reviewed this week/);
-    expect(dutyHint('none', 5)).toMatch(/team's order/);
+    expect(dutyHint('most', 5)).toBe('PRs to review always come first.');
+    expect(dutyHint('atLeast', 20)).toBe('PRs to review come first until 20 are done.');
+    expect(dutyHint('upTo', 5)).toMatch(/^No new PRs after 5, unless a planner highlights one for them\./);
+    expect(dutyHint('none', 5)).toBe('Same order as the rest of the team.');
+  });
+
+  it("says what is left of the week: to go for a Goal, left for a Limit, none to count for 'Always First'", () => {
+    expect(weekLeft({ kind: 'atLeast', count: 20 }, 12)).toBe('8 to go');
+    expect(weekLeft({ kind: 'atLeast', count: 20 }, 25)).toBe('Goal reached');
+    expect(weekLeft({ kind: 'upTo', count: 5 }, 3)).toBe('2 left');
+    expect(weekLeft({ kind: 'upTo', count: 5 }, 7)).toBe('Limit reached');
+    expect(weekLeft({ kind: 'most' }, 34)).toBe('Each PR counts once.');
+    expect(weekLeft(null, 0)).toBe('Each PR counts once.');
   });
 });
 

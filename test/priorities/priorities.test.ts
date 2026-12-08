@@ -312,7 +312,7 @@ describe('the queue order', () => {
       ),
     ).toMatch(/at most 3/);
     expect(cleanFocus({ items: [{ milestone: 0 }], endsAt: '2026-12-11' }, now)).toMatch(/each is/);
-    expect(cleanFocus(null, now)).toMatch(/a Focus is/);
+    expect(cleanFocus(null, now)).toMatch(/a Team Focus is/);
   });
 
   it('ends a Focus on its date or once its milestone closes; following, takes the oldest open milestone', () => {
@@ -688,14 +688,14 @@ describe('the priorities routes', () => {
     expect((await send('PUT', '/api/priorities/areas/dev-c', planner, { labels: [] })).statusCode).toBe(200);
     expect((await send('PUT', '/api/priorities/focus', planner, { focus: null })).statusCode).toBe(204);
     expect((await read(planner)).log.map((l: { by: string; text: string }) => `${l.by} ${l.text}`)).toEqual([
-      'Planner cleared the Focus',
-      "Planner removed dev-c's areas",
-      'Planner stopped offering devs the open issues of their areas',
-      "Planner set dev-c's areas: UI",
-      "Planner set bob's areas: ui, render",
-      'Planner offered devs the open issues of their areas',
+      'Planner cleared the Team Focus',
+      "Planner removed dev-c's assigned labels and epics",
+      'Planner stopped offering devs the open issues of their assigned labels and epics',
+      "Planner set dev-c's assigned labels and epics: UI",
+      "Planner set bob's assigned labels and epics: ui, render",
+      'Planner offered devs the open issues of their assigned labels and epics',
       'Planner put the reviews before new work',
-      'Planner set the Focus: crash, render until 2026-12-10 23:59 UTC (Focus only)',
+      'Planner set the Team Focus: crash, render until 2026-12-10 23:59 UTC (Team Focus only)',
     ]);
   });
 
@@ -735,13 +735,13 @@ describe('the priorities routes', () => {
     expect((await send('PUT', '/api/priorities/areas/bob', planner, { labels: [], epics: [] })).statusCode).toBe(200);
     expect(await loadTeamPriorities(db)).toMatchObject({ areas: { 'dev-c': [] }, areaEpics: { 'dev-c': [40] } });
     expect((await read(planner)).log.map((l: { text: string }) => l.text)).toEqual([
-      "removed bob's areas",
-      "set dev-c's areas: #40",
-      "set bob's areas: render, #40, #41",
-      "set bob's areas: ui, #40, #41, #9",
-      "set bob's areas: render, #40, #41, #9",
-      "set bob's areas: render, #40, #41",
-      "set bob's areas: ui, #40, #41",
+      "removed bob's assigned labels and epics",
+      "set dev-c's assigned labels and epics: #40",
+      "set bob's assigned labels and epics: render, #40, #41",
+      "set bob's assigned labels and epics: ui, #40, #41, #9",
+      "set bob's assigned labels and epics: render, #40, #41, #9",
+      "set bob's assigned labels and epics: render, #40, #41",
+      "set bob's assigned labels and epics: ui, #40, #41",
     ]);
   });
 
@@ -919,7 +919,7 @@ describe('the priorities routes', () => {
     expect((await send('PUT', '/api/priorities/focus', planner, {})).statusCode).toBe(400);
     expect(
       (await send('PUT', '/api/priorities/focus', planner, { focus: { items: [{ label: 'bug' }] } })).json().error,
-    ).toMatch(/^focus: a Focus ends/);
+    ).toMatch(/^focus: a Team Focus ends/);
     // A milestone that isn't open would end it at once; an epic is an open epic.
     expect(
       (

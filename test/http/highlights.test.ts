@@ -196,7 +196,7 @@ describe('the highlights routes', () => {
     expect((await recentLog(db)).map((l) => `${l.by} ${l.text}`)).toEqual([
       'pm removed the highlight of #10',
       'pm changed the highlight of #10 for pm',
-      "pm set bob's areas: good first issue",
+      "pm set bob's assigned labels and epics: good first issue",
       'pm highlighted #10',
     ]);
   });

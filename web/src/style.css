@@ -1362,21 +1362,6 @@ fieldset.segmented {
 .preview .hint {
   margin: var(--sp-3) 0 var(--sp-1);
 }
-.own-labels {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-2);
-  margin-top: var(--sp-2);
-}
-.reviewer-contributors {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-1);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
 
 /* The Team page's access parts (web/src/Access.tsx). */
 .access ul {
@@ -3487,18 +3472,6 @@ li.my-pr:focus-visible {
 }
 
 /* The Team page's Focus: its items, how it holds, and its buttons on one line. */
-.focus-now {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-2);
-}
-.focus-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-1);
-  margin-left: auto;
-}
 .priorities .editor fieldset {
   display: flex;
   flex-wrap: wrap;
@@ -3513,11 +3486,6 @@ li.my-pr:focus-visible {
 .priorities .editor legend {
   margin-bottom: var(--sp-1);
   font-weight: 600;
-}
-.reviews-first {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
 }
 /* A reviewer's weekly review duty, in their side panel (web/src/Priorities.tsx ReviewDutyField). */
 .review-duty {
@@ -3565,12 +3533,6 @@ li.my-pr:focus-visible {
 .duty-count input[aria-invalid="true"] {
   outline: 2px solid var(--danger);
 }
-.duty-week,
-.team-week {
-  font-size: var(--fs-13);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
 /* Today's Up next for someone with a review duty: PRs to review and issues apart (web/src/Today.tsx DutyLists). */
 .duty-head {
   display: flex;
@@ -3614,12 +3576,237 @@ li.my-pr:focus-visible {
   font-size: var(--fs-13);
 }
 
-/* The Team page (web/src/Team.tsx): the Focus, the tabs, the roster. */
-.team .plan-head {
-  margin-bottom: var(--sp-3);
+/* The Team page (web/src/Team.tsx): a large title, the cards band, the
+   Priorities as a grouped list, the tabs, the roster grouped by role, and a
+   person's sheet. Grouped lists (.group-list) are a card of rows, the
+   settings' way; the switch (web/src/Switch.tsx) is almost square. */
+.team .steering-body {
+  max-width: 1040px;
+  padding: 0 0 var(--sp-5);
+  background: none;
 }
-.team-focus {
+.team-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--sp-3);
   margin-bottom: var(--sp-4);
+}
+.team-hero h1 {
+  margin: 0;
+  font-size: var(--fs-28);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.team-count {
+  margin: var(--sp-half) 0 0;
+}
+.team-search {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: min(280px, 100%);
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius);
+  background: var(--surface-1);
+  color: var(--muted);
+}
+.team-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  outline: none;
+}
+.team-search:focus-within {
+  outline: 2px solid var(--violet-light);
+  outline-offset: 1px;
+}
+.team-band {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-5);
+}
+.team-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-1);
+  padding: var(--sp-3) var(--sp-4);
+  border: 0;
+  border-left: 3px solid var(--violet);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.team-tile-green {
+  border-left-color: var(--hl-green);
+}
+.team-tile:hover {
+  background: var(--surface-2);
+}
+.team-tile:focus-visible {
+  outline: 2px solid var(--violet-light);
+  outline-offset: 1px;
+}
+.team-tile-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  align-self: stretch;
+  color: var(--muted);
+  font-size: var(--fs-13);
+  font-weight: 600;
+}
+.team-tile-number {
+  font-size: var(--fs-28);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+.team-tile-line {
+  color: var(--muted);
+  font-size: var(--fs-13);
+}
+.team-section {
+  margin-bottom: var(--sp-5);
+}
+.team-section h2,
+.team-group h3,
+.sheet-section h3 {
+  margin: 0 0 var(--sp-2);
+  color: var(--muted);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.team-group h3 .muted {
+  margin-left: var(--sp-1);
+}
+.group-list {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.group-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--surface-1);
+}
+.group-row + .group-row {
+  border-top: 1px solid var(--surface-0);
+}
+/* In a person's sheet, on the panel's own surface: a step lighter. */
+.team-panel .group-row {
+  background: var(--surface-2);
+}
+.team-panel .group-row + .group-row {
+  border-top-color: var(--surface-1);
+}
+.team-panel .group-row .button:not(.primary) {
+  background: var(--surface-1);
+}
+label.group-row {
+  cursor: pointer;
+}
+.group-row.group-stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--sp-2);
+}
+.group-row.group-editor {
+  display: block;
+}
+.group-icon {
+  flex: none;
+  color: var(--violet-light);
+}
+.group-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--sp-half);
+  min-width: 0;
+}
+.group-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  font-weight: 600;
+}
+.group-title .label-order {
+  margin: 0;
+}
+.group-line {
+  color: var(--muted);
+  font-size: var(--fs-13);
+}
+.group-line.tone-amber {
+  color: var(--amber);
+}
+.group-actions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.group-row.token-form {
+  margin: 0;
+}
+.sheet-caption {
+  margin: var(--sp-1) var(--sp-1) 0;
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+.switch {
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 20px;
+  margin: 0;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  appearance: none;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.switch::after {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--muted);
+  content: "";
+  transition:
+    left 0.15s,
+    background 0.15s;
+}
+.switch:checked {
+  background: var(--violet);
+}
+.switch:checked::after {
+  left: 19px;
+  background: var(--on-accent);
+}
+.switch:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.switch:focus-visible {
+  outline: 2px solid var(--violet-light);
+  outline-offset: 2px;
 }
 .team-tabs {
   margin-bottom: var(--sp-3);
@@ -3637,29 +3824,222 @@ li.my-pr:focus-visible {
   background: var(--violet);
   color: var(--on-accent);
 }
-.plan-table.team-table .plan-cell {
-  text-align: left;
-  vertical-align: middle;
+.segmented.quiet .tab-link.active,
+.segmented.quiet label.active,
+.segmented.quiet button.active {
+  background: var(--surface-2);
+  color: var(--ink);
 }
-.team-person {
+.segmented button {
   display: inline-flex;
   align-items: center;
+  gap: var(--sp-1);
+  padding: var(--sp-1) var(--sp-3);
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+.segmented button:hover {
+  color: var(--ink);
+}
+.segmented-count {
+  color: var(--muted);
+  font-size: var(--fs-12);
+  font-variant-numeric: tabular-nums;
+}
+.team-chips {
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--sp-2);
+  margin-bottom: var(--sp-4);
+}
+.team-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: var(--sp-1) var(--sp-3);
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--surface-1);
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-13);
+  cursor: pointer;
+}
+.team-chip:hover {
+  color: var(--ink);
+}
+.team-chip.active {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.team-group {
+  margin-bottom: var(--sp-4);
+}
+.team-roster {
+  margin: 0;
   padding: 0;
+  list-style: none;
+}
+.team-roster-item + .team-roster-item {
+  border-top: 1px solid var(--surface-0);
+}
+.team-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 132px 84px auto;
+  align-items: center;
+  gap: var(--sp-3);
+  width: 100%;
+  padding: var(--sp-3) var(--sp-4);
   border: 0;
   background: none;
   color: var(--ink);
   font: inherit;
+  text-align: left;
   cursor: pointer;
 }
-.team-person:hover span {
-  text-decoration: underline;
+.team-row:hover {
+  background: var(--surface-2);
 }
-.team-panel .dialog-head h2 {
-  display: inline-flex;
+.team-row:focus-visible {
+  outline: 2px solid var(--violet-light);
+  outline-offset: -2px;
+}
+.team-row-who {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-half);
+  min-width: 0;
+}
+.team-row-name {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-2);
-  margin-right: auto;
+}
+.team-name {
+  font-weight: 600;
+}
+.team-row-line {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--fs-13);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.team-row-areas {
+  display: contents;
+}
+.team-dot {
+  color: var(--muted);
+}
+.team-row-seen {
+  font-size: var(--fs-13);
+  text-align: right;
+  white-space: nowrap;
+}
+.team-wolf {
+  flex: none;
+  object-fit: contain;
+}
+.team-week {
+  display: flex;
+  flex-direction: column;
+  font-size: var(--fs-13);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.team-week-line {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+.team-week .meter {
+  margin: var(--sp-1) 0 0;
+}
+.meter span.full {
+  background: var(--amber);
+}
+@media (max-width: 860px) {
+  /* Narrow: the name line (wrapping its tags) and the status line, then last seen; the weekly reviews are in the sheet. */
+  .team-row {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+  }
+  .team-row .team-week {
+    display: none;
+  }
+}
+.team-panel .sheet-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: var(--sp-4);
+  background: var(--surface-0);
+}
+.sheet-who {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+}
+.sheet-who > div {
+  flex: 1;
+  min-width: 0;
+}
+.sheet-who .avatar-dot {
+  width: 40px;
+  height: 40px;
+  font-size: var(--fs-16);
+}
+.sheet-who h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-1);
+  font-size: var(--fs-20);
+  font-weight: 700;
+}
+.sheet-seen {
+  margin: var(--sp-1) 0 0;
+  font-size: var(--fs-13);
+}
+.sheet-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-top: var(--sp-3);
+}
+.sheet-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-5);
+  padding-top: var(--sp-4);
+}
+.sheet-section .access {
+  margin: 0;
+}
+.week-head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  font-size: var(--fs-13);
+}
+.week-count {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+}
+.week-number {
+  font-size: var(--fs-28);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
 }
 .team-history {
   margin: 0;
@@ -3669,6 +4049,43 @@ li.my-pr:focus-visible {
 .team-line {
   padding: var(--sp-half) 0;
   font-size: var(--fs-13);
+}
+
+/* The Highlighted card's list (web/src/Highlight.tsx HighlightedCard): tabs, then the days. */
+.highlighted-dialog {
+  width: min(720px, calc(100vw - 24px));
+}
+.team-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--surface-0);
+}
+.team-dialog-head h2 {
+  margin: 0;
+  font-size: var(--fs-16);
+  font-weight: 600;
+}
+.team-dialog-tabs {
+  margin: var(--sp-3) var(--sp-4) 0;
+}
+.team-dialog-list {
+  max-height: 64vh;
+  padding: 0 var(--sp-4);
+  overflow: auto;
+}
+.team-dialog-list h3 {
+  margin: var(--sp-4) 0 var(--sp-2);
+  color: var(--muted);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.team-dialog-list .empty {
+  margin: var(--sp-4) 0;
 }
 
 /* Ideas (web/src/Ideas.tsx): each idea a card, its score in a column at its left. */
@@ -4271,21 +4688,48 @@ button.hp-opt:hover {
     monospace;
 }
 
-/* The Team page's Highlighted list. */
 .highlighted-list {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-1);
   margin: 0;
   padding: 0;
+  border-radius: var(--radius);
   list-style: none;
+  overflow: hidden;
 }
 .highlighted-item {
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
+  gap: var(--sp-3);
+  padding: var(--sp-3);
+  background: var(--surface-2);
+}
+.highlighted-item + .highlighted-item {
+  border-top: 1px solid var(--surface-1);
 }
 .highlighted-what {
+  display: flex;
   flex: 1;
+  flex-direction: column;
+  gap: var(--sp-half);
   min-width: 0;
+}
+.highlighted-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  font-weight: 600;
+}
+.highlighted-title a {
+  color: var(--ink);
+}
+.highlighted-note {
+  color: var(--muted);
+  font-size: var(--fs-13);
+}
+.highlighted-meta {
+  flex: none;
+  font-size: var(--fs-12);
+  text-align: right;
 }

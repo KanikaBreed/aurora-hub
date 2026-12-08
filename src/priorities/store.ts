@@ -79,7 +79,7 @@ export type FocusInput = Omit<Focus, 'setBy' | 'setAt'>;
  * itself.
  */
 export function cleanFocus(raw: unknown, now: Date): FocusInput | string {
-  if (typeof raw !== 'object' || raw === null) return 'a Focus is {items, follow, only, endsAt, untilMilestone}';
+  if (typeof raw !== 'object' || raw === null) return 'a Team Focus is {items, follow, only, endsAt, untilMilestone}';
   const b = raw as { items?: unknown; follow?: unknown; only?: unknown; endsAt?: unknown; untilMilestone?: unknown };
   const follow = b.follow === true;
   const only = b.only === true;
@@ -113,7 +113,7 @@ export function cleanFocus(raw: unknown, now: Date): FocusInput | string {
     untilMilestone = b.untilMilestone;
   }
   if (!follow && !endsAt && untilMilestone === null)
-    return 'a Focus ends: on a date (endsAt) or when a milestone ships (untilMilestone)';
+    return 'a Team Focus ends: on a date (endsAt) or when a milestone ships (untilMilestone)';
   return { items, follow, only, endsAt, untilMilestone };
 }
 
@@ -155,7 +155,7 @@ export async function setFocus(db: Db, focus: FocusInput | null, by: string, wor
       .insert(teamPriorities)
       .values({ id: ROW, focus: value, setBy: by, setAt: at })
       .onConflictDoUpdate({ target: teamPriorities.id, set: { focus: value, setBy: by, setAt: at } });
-    await tx.insert(queueLog).values({ by, text: focus ? `set the Focus: ${words}` : 'cleared the Focus' });
+    await tx.insert(queueLog).values({ by, text: focus ? `set the Team Focus: ${words}` : 'cleared the Team Focus' });
   });
 }
 
@@ -184,7 +184,9 @@ export async function setDevOffers(db: Db, on: boolean, by: string): Promise<voi
       .onConflictDoUpdate({ target: teamPriorities.id, set: { devOffers: on, setBy: by, setAt: at } });
     await tx.insert(queueLog).values({
       by,
-      text: on ? 'offered devs the open issues of their areas' : 'stopped offering devs the open issues of their areas',
+      text: on
+        ? 'offered devs the open issues of their assigned labels and epics'
+        : 'stopped offering devs the open issues of their assigned labels and epics',
     });
   });
 }
@@ -288,7 +290,7 @@ export async function setAreas(
     if (!labels.length && !epics.length) {
       const gone = await tx.delete(personAreas).where(eq(personAreas.login, owner)).returning();
       if (!gone.length) return false;
-      await tx.insert(queueLog).values({ by, text: `removed ${whose(owner, by)} areas` });
+      await tx.insert(queueLog).values({ by, text: `removed ${whose(owner, by)} assigned labels and epics` });
       return true;
     }
     const at = new Date().toISOString();
@@ -297,7 +299,9 @@ export async function setAreas(
       .values({ login: owner, labels, epics, setBy: by, setAt: at })
       .onConflictDoUpdate({ target: personAreas.login, set: { labels, epics, setBy: by, setAt: at } });
     const named = [...labels, ...epics.map((e) => `#${e}`)];
-    await tx.insert(queueLog).values({ by, text: `set ${whose(owner, by)} areas: ${named.join(', ')}` });
+    await tx
+      .insert(queueLog)
+      .values({ by, text: `set ${whose(owner, by)} assigned labels and epics: ${named.join(', ')}` });
     return true;
   });
 }

@@ -15,53 +15,54 @@ board isn't planned yet. Every stage follows these keys, in this order
    closes or refers to (`Refs #n`);
 2. a planner's **highlight** ([below](#highlights)): a highlighted item
    comes first of its Priority;
-3. the team's **Focus**: up to three labels, milestones or epics, in their
+3. the **Team Focus**: up to three labels, milestones or epics, in their
    order;
-4. your **areas**: the labels you own, in their order, then the epics you
-   own, in theirs;
+4. your **assigned labels and epics**: the labels assigned to you, in their
+   order, then the epics assigned to you, in theirs;
 5. **how long it has waited**, the longest first.
 
-An item takes the place of the first Focus item or area it matches: an
+An item takes the place of the first Team Focus item, assigned label or
+epic it matches: an
 issue by its labels, its milestone and its epic; a PR by its own labels and
 those of the issues it closes or refers to, their milestones, and their
 epics (or an epic it closes itself).
 
-With **reviews before new work**, a team switch, the PRs ready for your
+With **Reviews First**, a team switch, the PRs ready for your
 review (not yours, nobody reviewing them, no conflict, no review of yours
 since their last update) come before the rest, after the board Priority:
 a PR that closes no prioritised issue still comes after your prioritised
 issues. Off, a PR to review is placed by its labels like an issue.
 
 Each row shows what it is (an issue, or a PR to review), its Priority, the
-Focus item or area it matched (or "PR review"), and how long it has waited.
-Up next's line on Today names the Focus and says whether your areas order
-it, its stage empty or not; for a planner it opens the Team page.
+Team Focus item, assigned label or epic it matched (or "PR review"), and
+how long it has waited. Up next's line on Today names the Team Focus and
+says whether your assigned labels and epics order it, its stage empty or not; for a planner it opens the Team page.
 
-## The Focus
+## The Team Focus
 
-The **Focus** is what the team pushes for now: up to three labels,
+The **Team Focus** is what the team pushes for now: up to three labels,
 milestones or epics, in order. It is **time-boxed**: it ends on a date (the
 end of the day the planner picks, where they are), or when an open
 milestone ships (closes, or is deleted). Once it ends it orders nothing
 more, and the Control room asks a planner to renew it or set a new one.
-The pages follow at their next update: within 10 minutes of the end. Instead of picking items, the Focus can **follow the oldest open
+The pages follow at their next update: within 10 minutes of the end. Instead of picking items, the Team Focus can **follow the oldest open
 milestone** (the first created): it moves on by itself when that milestone
 closes, and needs no end.
 
-It is **Focus first** (the default: it orders, everything still shows) or
-**Focus only**: only the items matching it show in what you would pick up
+It is **Team Focus first** (the default: it orders, everything still shows) or
+**Team Focus only**: only the items matching it show in what you would pick up
 next; the others are parked and counted (for PRs, those that would have had
-one of the ten places). With reviews before new work, Focus only keeps the
+one of the ten places). With **Reviews First**, Team Focus only keeps the
 PRs ready for your review too; without it, they show only when they match
-the Focus.
+the Team Focus.
 
-Focus only holds for what you would pick up next, in Act now and Up next:
+Team Focus only holds for what you would pick up next, in Act now and Up next:
 the next reviews, the issues to test and your Todo and urgent issues, and a
 maintainer's moves (by their labels: PR review doesn't keep those); what
 it leaves out is parked and counted, once, unless another stage shows it.
 Your own PRs, the reviews you are in, your work under way, a maintainer's
 move on your PR or on a PR suggested to you to review, and the issues you
-[claimed](dashboard.md#contribute) are never left out. An ended Focus, or
+[claimed](dashboard.md#contribute) are never left out. An ended Team Focus, or
 one following a milestone when none is open, leaves nothing out.
 
 The third key is the time an item shows: a PR's time in its lane
@@ -71,53 +72,54 @@ issue's since it was opened. Your waiting sessions come first in Act now,
 and the next reviews keep their own order (by the time since they were
 opened) within Up next.
 
-## Areas
+## Assigned labels and epics
 
-Each person's **areas** are the labels they own (the parts of the project
-they look after), most important first, and the epics they own, after
-their labels. An issue under one of their epics is in their areas as one
-carrying one of their labels is, and a PR by the issues it closes or refers
-to (or an epic it closes itself), as the Focus matches an epic. They only
-order: their items with an area come after the Focus, before the rest. Two
+Each person's **assigned labels and epics** are the labels they look after
+(the parts of the project), most important first, and the epics they look
+after, after their labels. An issue under one of their epics is theirs as
+one carrying one of their labels is, and a PR by the issues it closes or refers
+to (or an epic it closes itself), as the Team Focus matches an epic. They only
+order: their items with an assigned label or epic come after the Team
+Focus, before the rest. Two
 people can share a label or an epic: the page marks it, and saves it.
 
 Epics serve the work a label can't single out: crash reports, say, all
-carry the same area label as the rest of that area, but sit under their
-own epics. Whoever has epics in their areas gets **Your epics** on Today's
+carry the same area label as the rest of that part of the project, but sit under their
+own epics. Whoever has epics assigned gets **Your epics** on Today's
 side column (and on Contribute, for a contributor): each epic with how much
 is left to take and the next issues in their queue's order
 ([Today](dashboard.md#control-room)). The epic itself shows to them whatever
 their access level; what sits under it follows their level.
 
-A contributor's areas also **offer** them the Todo issues nobody is
+A contributor's assigned labels and epics also **offer** them the Todo issues nobody is
 assigned that carry one, or sit under one of their epics, on the
 [contributor view](dashboard.md#contribute):
-a contributor whose areas have `good first issue` is offered those. Only
-for the `contributor` role: anyone else's areas order their queue, and
+a contributor assigned `good first issue` is offered those. Only
+for the `contributor` role: anyone else's order their queue, and
 widen what they see when their rule is at
-[their own and areas](access.md#rules) (the devs' rule the Hub starts
-with). The
+[their own and labels](access.md#rules) (the devs' rule the Hub starts
+with). The Team
 Focus offers nothing: it holds for everyone.
 
-With **offer issues in their areas to devs**, a team switch (off until a
-planner turns it on), a dev's areas offer them the same issues, in Up next
+With **Suggest Open Issues**, a team switch (off until a planner turns it
+on), a dev's assigned labels and epics offer them the same issues, in Up next
 on [Today](dashboard.md#control-room): after their own issues and what a
-planner offered them, the first ten open issues of their areas nobody is
+planner offered them, the first ten open issues of their assigned labels and epics nobody is
 assigned or claiming, in the queue's order (the next ones come as those are
 taken), each with **Claim**. A claim is the contributors' one: the
 first to claim an issue takes it, from devs and contributors alike, and
 with the write path on it assigns them on GitHub
 ([writes](writes.md)). It grants nothing: a dev is offered only what their
-access already shows them, and what Focus only leaves out is not offered
+access already shows them, and what Team Focus only leaves out is not offered
 (nor parked: it isn't theirs yet). Only for the `dev` and `maintainer`
-roles; a contributor's areas offers stay on Contribute. An issue a planner
+roles; a contributor's offers stay on Contribute. An issue a planner
 offered someone by hand is in their Up next too, switch or not, with
 **Claim** (_offered by_ the planner).
 
 ## Reviewers
 
 By default everyone gets PRs to review in Up next. Once a planner names
-**reviewers** (in a person's side panel, **Reviews PRs**), only reviewers
+**reviewers** (in a person's sheet, the **Reviewer** switch), only reviewers
 are suggested PRs to review; someone who isn't one sees "No PRs suggested
 to review: the planners named the reviewers" instead. A review already
 under way, a re-review, and a maintainer's moves are left as they are.
@@ -138,10 +140,10 @@ from its page; this only decides whom Up next suggests it to.
 
 ### Review duty
 
-A planner can give a reviewer a **weekly review duty**, under Reviews PRs
-in their side panel: **None** (the default: the team's order, as before),
-**As many as they can**, **At least** a number, or **Up to** a number of
-PRs a week (1 to 100). A week runs Monday to Sunday, from Monday 00:00 UTC
+A planner can give a reviewer a **weekly review duty**, under **Weekly
+Reviews** in their sheet: **Off** (the default: the team's order, as
+before), **Always First**, a **Goal** of a number, or a **Limit** of a
+number of PRs a week (1 to 100). A week runs Monday to Sunday, from Monday 00:00 UTC
 (the Hub has no team time zone). Each PR counts once a week, re-reviews
 included: a team `## Review`, `## Maintainer review` or `## Changes
 requested` comment of theirs this week on it (`weekCounts`,
@@ -151,11 +153,11 @@ logged (`review_log`, src/sync/review-log.ts, kept two weeks): a review
 pushed out by later comments still counts. The week turns at the first
 recompute after Monday 00:00 UTC.
 
-- **As many as they can**: their PRs to review always come before their
+- **Always First**: their PRs to review always come before their
   issues.
-- **At least N**: before their issues until N are reviewed that week, then
+- **A Goal of N**: before their issues until N are reviewed that week, then
   the team's order. Suggestions never stop.
-- **Up to N**: the team's order, and no more than what is left of N; none
+- **A Limit of N**: the team's order, and no more than what is left of N; none
   once N are reviewed, until Monday. A PR a planner [highlights](#highlights)
   for them by name still shows. Their contributors' PRs then go to every
   reviewer at once, without waiting out `RECORD_DAYS`; on Monday, one still
@@ -164,19 +166,20 @@ recompute after Monday 00:00 UTC.
   new PRs only.
 
 A duty puts the reviews first for that person over the team's **reviews
-before new work**, with what that switch does under Focus only: while
-their reviews come first, their PRs to review all pass it. The side
-panel's preview of their areas follows the same order. Since most PRs
+before new work**, with what that switch does under Team Focus only: while
+their reviews come first, their PRs to review all pass it. The sheet's
+preview of their assigned labels and epics follows the same order. Since most PRs
 carry no Priority, Today shows a reviewer with a duty their **PRs to
 review** and their **Issues** as two lists in Up next, in the role view
 their PRs to review show in, each under its heading, the PRs first while
 reviews come first; an Urgent issue stays above both. The Issues list
 shows its first 10, and a button under it 10 more at a time, so a long
-list (every open issue of their areas) never pushes the PRs out of sight. My queue and a
+list (every open issue of their assigned labels and epics) never pushes the PRs out of sight. My queue and a
 person's page keep one list, in the same order. The PRs' heading says where
 the week stands ("12 of 20 this week", "21 this week · 20 reached"), and at
-an "up to" cap, "Your weekly review duty is reached: more PRs are suggested
-on Monday". Planners see every reviewer's count on the Team page roster,
+a Limit, "Your weekly review duty is reached: more PRs are suggested
+on Monday". Planners see every reviewer's count on the Team page roster (the duty's
+name, the count and a meter),
 and the devs' in the Control room's team load; no warning, nothing red,
 when someone is below a goal.
 
@@ -193,7 +196,7 @@ A highlighted item goes to the top of its own Priority, in every stage and
 list built on that order (Today's stages, the PRs suggested for review,
 Contribute's offers, Your epics): a highlighted Medium comes after every
 High and before every other Medium. A PR takes its highlight from itself,
-not from the issues it closes. What Focus only leaves out stays out.
+not from the issues it closes. What Team Focus only leaves out stays out.
 
 - Its row's reason ends with a green star (the note on hover). On Today,
   the rows of the highest Priority among the highlights and the
@@ -217,42 +220,51 @@ The **planners** (the `planner` role, [Access](access.md#the-roster)) set
 all of it on the [Team page](access.md#the-team-page) (`/plan/team`, from
 the foot of the sidebar, Today's order line or the Control room):
 
-- **Focus**, at its top: its items as they hold (the milestone it follows
-  now), until when, Focus first or only, or why it ended. **Set a Focus**,
-  **Change** or **Renew** opens the editor: up to three labels, milestones
-  or epics in order (or follow the oldest open milestone), its end (a date,
-  or when a milestone ships), Focus first or only, with a preview of the
-  order it gives. The bin clears it. Under it, **reviews before new work**
-  and **offer issues in their areas to devs**, each saved as it is ticked.
-- **Areas**: on the People tab, each person's row shows them (a label or
-  an epic someone else has too in amber); their side panel edits them,
-  labels and epics (picked among the board's open epics; one of theirs
-  that has closed since reads "no longer open", for the planner to remove,
-  and never blocks a change of the rest), with a preview (the Focus, then
-  these areas). Everyone on the roster is listed,
-  and anyone else with areas, so a planner can set them before someone's
-  first visit and clear a leaver's.
-- **Highlighted**, under the Focus: every highlight, newest first, with
-  its note, whom it is for, who set it and when, and a bin to remove it.
-- **Reviewers**: a person's row says **Reviewer**, with their duty and
-  this week's count ("at least 20 · 12 this week"); their side panel ticks
-  **Reviews PRs**, sets the [review duty](#review-duty), and lists the
-  contributors they are the reviewer of record for, to add and remove.
+- **Priorities**, one grouped list under the cards:
+  - **Team Focus**: its items as they hold (the milestone it follows now),
+    until when, first or only, or why it ended. **Set**, **Edit** or
+    **Renew** opens the editor: up to three labels, milestones or epics in
+    order (or follow the oldest open milestone), its end (a date, or when a
+    milestone ships), Team Focus first or only, with a preview of the order
+    it gives. The bin clears it.
+  - **Reviews First** and **Suggest Open Issues**, two switches, each saved
+    as it is turned.
+- **Assigned labels and epics**: on the People tab, each person's row shows
+  them (a label or an epic someone else has too in amber); their sheet
+  edits them, labels and epics (picked among the board's open epics; one of
+  theirs that has closed since reads "no longer open", for the planner to
+  remove, and never blocks a change of the rest), with a preview (the Team
+  Focus, then these). Everyone on the roster is listed, and anyone else with
+  some, so a planner can set them before someone's first visit and clear a
+  leaver's.
+- **Highlighted**, a card above the Priorities: how many, how many for you
+  and for everyone. It opens the list, newest first and grouped by day
+  (Today, Yesterday, Earlier This Week, Older), with tabs **All**, **For
+  You**, **For Everyone** and **For Others**; each with its note, whom it
+  is for, who set it and when, and a bin to remove it.
+- **Reviewers**: a person's row says **Reviewer**, with their duty and this
+  week's count on a meter ("Goal 12 of 20"); their sheet turns
+  **Reviewer** on, sets the [review duty](#review-duty) (with this week's
+  count, what is left, and when it resets), and, once they review, lists
+  the **Contributors** they are the reviewer of record for, to add and
+  remove.
 - **History**: every change, on its tab.
 
 The editors' previews show the order a change gives, in one list as Up next
 orders it: the first ten PRs ready for a review (anyone's) and the board's
-Todo issues, 19 rows at most, with how many Focus only leaves out.
+Todo issues, 19 rows at most, with how many Team Focus only leaves out.
 
 The page, and its API, are the planners' alone: anyone else is refused, and
-sees only what Today says of their order (the Focus's items and whether
-their areas order it, on Up next's line; each row's reason). Nothing is
+sees only what Today says of their order (the Team Focus's items and whether
+their assigned labels and epics order it, on Up next's line; each row's
+reason). Nothing is
 written to GitHub: the Priority, labels, milestones and epics are read as
 they are.
 
 ## Upgrading
 
-The first start with the Focus and Areas (drizzle/0031):
+The first start with the Focus and Areas (drizzle/0031; since called the
+Team Focus and assigned labels and epics):
 
 - The team focus becomes the Focus: its first three labels (the history
   names any left out), **Focus only** if any of its labels was a limit, and

@@ -365,7 +365,7 @@ describe('the contributor view', () => {
     ]);
     expect((await send('bob', 'PUT', '/api/contribute/claims/15')).statusCode).toBe(404);
     expect((await recentLog(db)).map((l) => `${l.by} ${l.text}`)).toContain(
-      'pm offered devs the open issues of their areas',
+      'pm offered devs the open issues of their assigned labels and epics',
     );
   });
 

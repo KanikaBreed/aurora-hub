@@ -975,9 +975,9 @@ export function ContributePage() {
               <div className="card-body page-summary">
                 <p className="muted">
                   The issues offered to each contributor: those a planner offered, then the Todo issues nobody is
-                  assigned that carry a label of their areas or sit under one of their areas' epics (on the Team page).
-                  A claim counts as the assignment in the Hub: the issue leaves everyone else's offers and goes in the
-                  claimer's Today, until they let it go, you release it, or someone is assigned on GitHub.
+                  assigned that carry one of their assigned labels or sit under one of their assigned epics (on the Team
+                  page). A claim counts as the assignment in the Hub: the issue leaves everyone else's offers and goes
+                  in the claimer's Today, until they let it go, you release it, or someone is assigned on GitHub.
                 </p>
               </div>
             </section>

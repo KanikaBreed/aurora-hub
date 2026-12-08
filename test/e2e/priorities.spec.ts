@@ -1,15 +1,15 @@
-// Priorities, on the Team page: a planner sets the Focus (a label and a
-// milestone, Focus only tried in the preview), puts the reviews first and
-// gives two people areas sharing a label and an epic in their side panels;
+// Priorities, on the Team page: a planner sets the Team Focus (a label and a
+// milestone, Team Focus only tried in the preview), puts the reviews first and
+// assigns two people labels and an epic, shared, in their sheets;
 // Today says so, with each row's reason, and lists the epic in Your epics.
-// Then devs are offered the open issues of their areas: one claimed from a dev's Today.
+// Then devs are offered the open issues of their assigned labels: one claimed from a dev's Today.
 // Then a planner names reviewers: someone who isn't one gets no PR to review, a contributor's PR is their reviewer's.
 // Then a planner gives a reviewer a weekly review duty: Today shows their PRs to review apart from their issues, in
-// the duty's order, with the week's count; "up to" keeps that many, none once reached until a review is deleted;
+// the duty's order, with the week's count; a Limit keeps that many, none once reached until a review is deleted;
 // the roster and the Control room count the week.
 // Last, a planner highlights an issue for one person and a PR for themselves: the issue joins the named person's Up
 // next with Claim and moves there; the PR only gets its star, under the Urgent issue that pulses; both are listed on
-// the Team page until removed.
+// the Team page's Highlighted card until removed.
 
 import { createHmac } from 'node:crypto';
 import { expect, type Page, test } from '@playwright/test';
@@ -19,17 +19,21 @@ const WEBHOOK_SECRET = 'e2e-webhook-secret';
 /** Today's line on how it is ordered. */
 const order = (page: Page) => page.locator('.today-order');
 
-test('a planner sets the Focus, reviews first and the Areas, and Today follows them', async ({ page, browser }) => {
+test('a planner sets the Team Focus, reviews first and the assigned labels, and Today follows them', async ({
+  page,
+  browser,
+}) => {
   await page.goto('/auth/login?next=/today');
   await expect(page.locator('.live')).toHaveText('Live');
   await expect(order(page)).toContainText('Priority, then time waiting');
 
-  // Today's order line leads to the Team page, the Focus at its top.
+  // Today's order line leads to the Team page, the Team Focus in its Priorities.
   await order(page).getByRole('link', { name: 'Team' }).click();
   await expect(page).toHaveURL(/\/plan\/team$/);
   const pane = page.getByRole('region', { name: 'Team' });
-  await expect(pane.locator('.focus-now')).toContainText('No Focus');
-  await pane.getByRole('button', { name: 'Set a Focus' }).click();
+  const focus = pane.locator('.group-row', { hasText: 'Team Focus' }).first();
+  await expect(focus).toContainText('Not set');
+  await pane.getByRole('button', { name: 'Set the Team Focus' }).click();
   await pane.getByLabel('A label').fill('bug');
   await pane.getByRole('button', { name: 'Add', exact: true }).click();
   await pane.getByLabel('Kind').selectOption({ label: 'Milestone' });
@@ -44,24 +48,24 @@ test('a planner sets the Focus, reviews first and the Areas, and Today follows t
   await pane.getByRole('button', { name: 'Remove bug' }).click();
   await expect(pane.locator('.label-edit li')).toHaveText([/^1Label\s*render/, /^2Milestone\s*1\.0 Release/]);
   await expect(pane.locator('.preview')).toContainText('board issues in Todo, epics left out');
-  // Focus only: the rest is counted; Focus first again, it only orders.
-  await pane.getByText('Focus only: only what it names shows').click();
-  await expect(pane.locator('.preview')).toContainText('left out by Focus only');
-  await pane.getByText('Focus first: it comes first').click();
-  await expect(pane.locator('.preview')).not.toContainText('left out by Focus only');
+  // Team Focus only: the rest is counted; Team Focus first again, it only orders.
+  await pane.getByText('Team Focus only: shows only what it names').click();
+  await expect(pane.locator('.preview')).toContainText('left out by Team Focus only');
+  await pane.getByText('Team Focus first: ranks first').click();
+  await expect(pane.locator('.preview')).not.toContainText('left out by Team Focus only');
   await pane.getByRole('button', { name: 'Save' }).click();
-  await expect(pane.getByRole('list', { name: 'The Focus' }).locator('li')).toHaveText(['render', '1.0 Release']);
-  await expect(pane.locator('.focus-now')).toContainText('Focus first');
-  await pane.getByLabel(/^Reviews before new work/).click();
-  await expect(pane.getByLabel(/^Reviews before new work/)).toBeChecked();
+  await expect(pane.getByRole('list', { name: 'The Team Focus' }).locator('li')).toHaveText(['render', '1.0 Release']);
+  await expect(focus).toContainText('Ranks first, hides nothing');
+  await pane.getByRole('switch', { name: /^Reviews First/ }).click();
+  await expect(pane.getByRole('switch', { name: /^Reviews First/ })).toBeChecked();
 
-  // Areas, in each person's side panel: two people may share a label or an epic, it is marked.
+  // Assigned labels and epics, in each person's sheet: two people may share a label or an epic, it is marked.
   const open = async (login: string) => {
     await pane.getByRole('button', { name: `Open ${login}` }).click();
     return page.getByRole('dialog', { name: login });
   };
   let panel = await open('tester');
-  await panel.getByRole('button', { name: 'Give tester areas' }).click();
+  await panel.getByRole('button', { name: 'Assign labels and epics to tester' }).click();
   await panel.getByLabel('Add a label').fill('ui');
   await panel.getByRole('button', { name: 'Add', exact: true }).click();
   // An epic, picked among the board's open epics by its title; once added, the picker no longer offers it.
@@ -72,10 +76,13 @@ test('a planner sets the Focus, reviews first and the Areas, and Today follows t
   await expect(panel.getByLabel('Add an epic').locator('option')).toHaveText(['Add an epic']);
   await expect(panel.getByRole('button', { name: 'Add the epic' })).toBeDisabled();
   await panel.getByRole('button', { name: 'Save' }).click();
-  await expect(panel.getByRole('list', { name: "tester's areas" }).locator('li')).toHaveText(['ui', '#903 1.0 HUDs']);
+  await expect(panel.getByRole('list', { name: "tester's assigned labels and epics" }).locator('li')).toHaveText([
+    'ui',
+    '#903 1.0 HUDs',
+  ]);
   await panel.getByRole('button', { name: 'Close' }).click();
   panel = await open('someone');
-  await panel.getByRole('button', { name: 'Give someone areas' }).click();
+  await panel.getByRole('button', { name: 'Assign labels and epics to someone' }).click();
   await panel.getByLabel('Add a label').fill('UI');
   await panel.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(panel.locator('.label-edit li', { hasText: 'UI' })).toContainText("tester's too");
@@ -83,37 +90,35 @@ test('a planner sets the Focus, reviews first and the Areas, and Today follows t
   await panel.getByRole('button', { name: 'Add the epic' }).click();
   await expect(panel.getByRole('list', { name: 'Their epics' }).locator('li')).toContainText(["tester's too"]);
   await panel.getByRole('button', { name: 'Save' }).click();
-  await expect(panel.getByRole('list', { name: "someone's areas" }).locator('li')).toHaveText([
+  await expect(panel.getByRole('list', { name: "someone's assigned labels and epics" }).locator('li')).toHaveText([
     "UI (tester's too)",
     "#903 1.0 HUDs (tester's too)",
   ]);
   await panel.getByRole('button', { name: 'Close' }).click();
   // The roster marks the shared label on both rows.
-  await expect(
-    pane
-      .locator('.team-table tr', { has: page.getByRole('button', { name: 'Open someone' }) })
-      .locator('.tag.tone-amber'),
-  ).toHaveText([/^UI, someone else's too$/, /^#903, someone else's too$/]);
-  await expect(
-    pane
-      .locator('.team-table tr', { has: page.getByRole('button', { name: 'Open tester' }) })
-      .locator('.tag.tone-amber'),
-  ).toHaveText([/^ui, someone else's too$/, /^#903, someone else's too$/]);
+  await expect(pane.getByRole('button', { name: 'Open someone' }).locator('.tag.tone-amber')).toHaveText([
+    /^UI, someone else's too$/,
+    /^#903, someone else's too$/,
+  ]);
+  await expect(pane.getByRole('button', { name: 'Open tester' }).locator('.tag.tone-amber')).toHaveText([
+    /^ui, someone else's too$/,
+    /^#903, someone else's too$/,
+  ]);
 
   // Every change in the history tab.
   await pane.getByRole('link', { name: 'History', exact: true }).click();
   await expect(pane.locator('.history')).toContainText(
-    /tester set the Focus: render, 1\.0 Release until \d{4}-\d\d-\d\d \d\d:\d\d UTC \(Focus first\)/,
+    /tester set the Team Focus: render, 1\.0 Release until \d{4}-\d\d-\d\d \d\d:\d\d UTC \(Team Focus first\)/,
   );
 
   // Saved as it changes: ticked once the page holds it.
   await expect(pane.locator('.history')).toContainText('tester put the reviews before new work');
-  await expect(pane.locator('.history')).toContainText('tester set their areas: ui, #903');
-  await expect(pane.locator('.history')).toContainText("tester set someone's areas: UI, #903");
+  await expect(pane.locator('.history')).toContainText('tester set their assigned labels and epics: ui, #903');
+  await expect(pane.locator('.history')).toContainText("tester set someone's assigned labels and epics: UI, #903");
 
-  // Today follows: the Focus, then their areas; the PRs to review up next first, the urgent issue by its Priority.
+  // Today follows: the Team Focus, then their assigned labels and epics; the PRs to review up next first, the urgent issue by its Priority.
   await page.goto('/today');
-  await expect(order(page)).toContainText('the Focus (render, 1.0 Release), your areas');
+  await expect(order(page)).toContainText('the Team Focus (render, 1.0 Release), your assigned labels and epics');
   const next = page.locator('section.stage', {
     has: page.getByRole('heading', { name: 'Up next', exact: true }),
   });
@@ -130,10 +135,10 @@ test('a planner sets the Focus, reviews first and the Areas, and Today follows t
   await epics.getByRole('link', { name: 'Open the epic' }).click();
   await expect(page).toHaveURL(/\/epic\/903$/);
 
-  // Offered to devs: the open issue of their area at the end of someone's Up next, claimed from its row
+  // Suggested to devs: the open issue of their assigned label at the end of someone's Up next, claimed from its row
   // (someone, not the tester: the Board's Mine in browse.spec is the tester's).
   await page.goto('/plan/team');
-  const offers = page.getByLabel(/^Offer issues in their areas to devs/);
+  const offers = page.getByRole('switch', { name: /^Suggest Open Issues/ });
   await expect(offers).not.toBeChecked();
   await offers.click();
   await expect(offers).toBeChecked();
@@ -159,7 +164,7 @@ test('a planner names reviewers and a reviewer of record, and Up next follows th
   const panel = async (login: string) => {
     await page.goto('/plan/team');
     await page.getByRole('button', { name: `Open ${login}` }).click();
-    return page.getByLabel('Reviews PRs');
+    return page.getByRole('switch', { name: `${login} reviews PRs` });
   };
   const next = page.locator('section.stage', { has: page.getByRole('heading', { name: 'Up next', exact: true }) });
   const outside = next.locator('.row', { hasText: 'an outside PR with half a description' });
@@ -171,7 +176,7 @@ test('a planner names reviewers and a reviewer of record, and Up next follows th
   await expect(someone).not.toBeChecked();
   await someone.click();
   await expect(someone).toBeChecked();
-  await expect(page.locator('.team-table tr', { hasText: 'someone' }).locator('.team-reviewer')).toHaveText('Reviewer');
+  await expect(page.getByRole('button', { name: 'Open someone' }).locator('.team-reviewer')).toHaveText('Reviewer');
   await page.goto('/today');
   await expect(page.locator('.review-notes')).toHaveText(
     'No PRs suggested to review: the planners named the reviewers.',
@@ -182,9 +187,9 @@ test('a planner names reviewers and a reviewer of record, and Up next follows th
   const tester = await panel('tester');
   await tester.click();
   await expect(tester).toBeChecked();
-  await page.getByLabel("A contributor's GitHub login").fill('Visitor');
+  await page.getByLabel("A contributor's GitHub username").fill('Visitor');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await expect(page.getByLabel("tester's contributors")).toHaveText('visitor');
+  await expect(page.getByRole('button', { name: "tester is no longer visitor's reviewer of record" })).toBeVisible();
   await page.goto('/today');
   await expect(outside).toContainText('Review it: your contributor');
   await expect(outside).toContainText('yours alone for 5 more days');
@@ -210,25 +215,26 @@ test('a planner gives a reviewer a weekly review duty, and Today, the roster and
   const reviews = next.locator('section', { has: page.getByRole('heading', { name: 'PRs to review' }) });
 
   await page.goto('/auth/login?next=/plan/team');
-  // Whether the team puts reviews before new work (the first test may have): "up to" follows it.
-  const teamFirst = await page.getByLabel(/^Reviews before new work/).isChecked();
+  // Whether the team puts reviews first (the first test may have): a Limit follows it.
+  const teamFirst = await page.getByRole('switch', { name: /^Reviews First/ }).isChecked();
   // An issue of the tester's that isn't Urgent: #902, highlighted for them, joins their Up next.
   const origin = new URL(page.url()).origin;
   const lit = await page.request.put('/api/highlights/902', { data: { for: ['tester'] }, headers: { origin } });
   expect(lit.status()).toBe(204);
   // A reviewer without a duty: Up next as before, one list.
   await open();
-  await page.getByLabel('Reviews PRs').click();
-  await expect(duty.getByLabel('None')).toBeChecked();
+  const reviewer = page.getByRole('switch', { name: 'tester reviews PRs' });
+  await reviewer.click();
+  await expect(duty.getByLabel('Off')).toBeChecked();
   await page.goto('/today');
   await expect(next.locator('.row', { hasText: 'Review it' }).first()).toBeVisible();
   await expect(heads).toHaveCount(0);
 
-  // As many as they can: the PRs to review first, apart, with the week's count.
+  // Always First: the PRs to review first, apart, with the week's count.
   await open();
-  await duty.getByText('As many as they can').click();
-  await expect(duty.getByLabel('As many as they can')).toBeChecked();
-  await expect(page.locator('.duty-week')).toHaveText('0 this week');
+  await duty.getByText('Always First').click();
+  await expect(duty.getByLabel('Always First')).toBeChecked();
+  await expect(page.locator('.week-count')).toHaveText('0 reviewed');
   await page.goto('/today');
   await expect(heads).toHaveText(['PRs to review', 'Issues']);
   await expect(reviews.locator('.duty-pill')).toHaveText('0 this week');
@@ -236,29 +242,29 @@ test('a planner gives a reviewer a weekly review duty, and Today, the roster and
   const all = await reviews.locator('.row').count();
   expect(all).toBeGreaterThan(1);
 
-  // At least 20: first until 20 are reviewed this week.
+  // A Goal of 20: first until 20 are reviewed this week.
   await open();
-  await duty.getByText('At least').click();
+  await duty.getByText('Goal').click();
   await page.getByLabel('PRs a week').fill('20');
   await page.getByLabel('PRs a week').press('Enter');
-  await expect(page.locator('.duty-week')).toHaveText('0 of 20 this week');
+  await expect(page.locator('.week-count')).toHaveText('0 of 20');
+  await expect(page.getByText('20 to go')).toBeVisible();
   await page.goto('/today');
   await expect(heads).toHaveText(['PRs to review', 'Issues']);
   await expect(reviews.locator('.duty-pill')).toHaveText('0 of 20 this week');
 
-  // Up to 1: one PR suggested, the team's order (reviews among new work: issues first).
+  // A Limit of 1: one PR suggested, the team's order (reviews among new work: issues first).
   await open();
-  await duty.getByText('Up to').click();
+  await duty.getByText('Limit').click();
   await page.getByLabel('PRs a week').fill('1');
   await page.getByLabel('PRs a week').blur();
-  await expect(page.locator('.duty-week')).toHaveText('0 of 1 this week');
+  await expect(page.locator('.week-count')).toHaveText('0 of 1');
   // A count out of range is refused before it is sent.
   await page.getByLabel('PRs a week').fill('0');
   await expect(page.getByLabel('PRs a week')).toHaveAttribute('aria-invalid', 'true');
   await page.getByLabel('PRs a week').fill('1');
-  await expect(page.locator('.team-table tr', { hasText: 'tester' }).locator('.team-week')).toHaveText(
-    'up to 1 · 0 this week',
-  );
+  await page.getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByRole('button', { name: 'Open tester' }).locator('.team-week')).toHaveText('Limit 0 of 1');
   await page.goto('/today');
   await expect(reviews.locator('.duty-pill')).toHaveText('0 of 1 this week');
   await expect(reviews.locator('.row')).toHaveCount(1);
@@ -274,7 +280,7 @@ test('a planner gives a reviewer a weekly review duty, and Today, the roster and
   await expect(load.locator('tr', { hasText: 'tester' }).locator('td').last()).toHaveText('0 of 1');
 
   // A review of theirs this week, on a PR since merged (#4990, none of the open fixtures, so the
-  // other tests' PRs don't move): up to 1 is reached, no PR is suggested until Monday.
+  // other tests' PRs don't move): the Limit of 1 is reached, no PR is suggested until Monday.
   const review = (action: 'created' | 'deleted', delivery: string) => {
     const body = JSON.stringify({
       action,
@@ -305,9 +311,7 @@ test('a planner gives a reviewer a weekly review duty, and Today, the roster and
   );
   await expect(reviews.locator('.row')).toHaveCount(0);
   await page.goto('/plan/team');
-  await expect(page.locator('.team-table tr', { hasText: 'tester' }).locator('.team-week')).toHaveText(
-    'up to 1 · 1 this week',
-  );
+  await expect(page.getByRole('button', { name: 'Open tester' }).locator('.team-week')).toHaveText('Limit 1 of 1');
   await page.goto('/plan');
   await expect(load.locator('tr', { hasText: 'tester' }).locator('td').last()).toHaveText('1 of 1');
   // The review deleted on GitHub: it no longer counts, a PR is suggested again.
@@ -318,8 +322,8 @@ test('a planner gives a reviewer a weekly review duty, and Today, the roster and
 
   // Taken off the reviewers, the duty goes with them.
   await open();
-  await page.getByLabel('Reviews PRs').click();
-  await expect(page.getByLabel('Reviews PRs')).not.toBeChecked();
+  await reviewer.click();
+  await expect(reviewer).not.toBeChecked();
   await expect(duty).toHaveCount(0);
   expect((await page.request.delete('/api/highlights/902', { headers: { origin } })).status()).toBe(204);
 });
@@ -411,13 +415,26 @@ test('a planner highlights an issue for someone and a PR for themselves, and Tod
   await expect(review).not.toHaveClass(/\bmoving\b/);
   await expect(fog).toHaveClass(/\bmoving\b/);
 
-  // The Team page lists both, newest first; #930 opened again and given to everyone; then both removed.
+  // The Team page's Highlighted card counts both and lists them, today's, newest first; #930 opened again and
+  // given to everyone; then both removed.
   await page.goto('/plan/team');
-  const listed = page.getByRole('list', { name: 'Highlighted' }).locator('li');
+  const card = page.getByRole('button', { name: /^Highlighted/ });
+  await expect(card).toContainText('1 for you · 0 for everyone');
+  await card.click();
+  const listing = page.getByRole('dialog', { name: /^Highlighted/ });
+  const listed = listing.locator('.highlighted-item');
+  await expect(listing.getByRole('heading', { name: 'Today' })).toBeVisible();
   await expect(listed).toHaveText([
-    /^PR #45 feat\(audio\): a PR nobody reviews yet · for tester · by tester/,
-    /^#930 Tooltip typo in the map · Small one before the release · for someone · by tester/,
+    /a PR nobody reviews yet\s*PR #45\s*For You.*For tester/,
+    /Tooltip typo in the map\s*#930\s*Small one before the release\s*For someone/,
   ]);
+  // Its tabs: for the reader, for others.
+  await listing.getByRole('tab', { name: /^For You/ }).click();
+  await expect(listed).toHaveCount(1);
+  await listing.getByRole('tab', { name: /^For Others/ }).click();
+  await expect(listed).toHaveText([/#930/]);
+  await listing.getByRole('button', { name: 'Done' }).click();
+  await expect(listing).toBeHidden();
   await page.goto('/board');
   await board.getByRole('button', { name: /^Todo/ }).click();
   await board.getByRole('button', { name: 'Edit the highlight of #930' }).click();
@@ -426,8 +443,11 @@ test('a planner highlights an issue for someone and a PR for themselves, and Tod
   await popup.getByRole('button', { name: 'Everyone' }).click();
   await popup.getByRole('button', { name: /^Save/ }).click();
   await page.goto('/plan/team');
-  await expect(listed.filter({ hasText: '#930' })).toContainText('for everyone');
-  await page.getByRole('button', { name: 'Remove the highlight of #930' }).click();
-  await page.getByRole('button', { name: 'Remove the highlight of #45' }).click();
-  await expect(page.locator('.team-highlighted')).toContainText('Nothing highlighted.');
+  await card.click();
+  await expect(listed.filter({ hasText: '#930' })).toContainText('For everyone');
+  await listing.getByRole('button', { name: 'Remove the highlight of #930' }).click();
+  await listing.getByRole('button', { name: 'Remove the highlight of #45' }).click();
+  await expect(listing).toContainText('Nothing highlighted.');
+  await listing.getByRole('button', { name: 'Done' }).click();
+  await expect(card).toContainText('Nothing highlighted');
 });

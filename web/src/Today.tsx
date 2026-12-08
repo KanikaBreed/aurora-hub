@@ -44,7 +44,7 @@ const HELD_SHOWN = 5;
 
 const HINTS: Record<TodayGroup['id'], string> = {
   act: 'Your sessions and PRs waiting on you, the reviews you are in or that came back to you, your tests, and your part as a maintainer or planner.',
-  next: 'The next PRs for you to review, and your issues to pick up: Todo, urgent ones in Triage, your claims; then, to claim, the issues a planner offered you and, when the team offers them, the first ten open issues of your areas nobody is on.',
+  next: 'The next PRs for you to review, and your issues to pick up: Todo, urgent ones in Triage, your claims; then, to claim, the issues a planner offered you and, when the team offers them, the first ten open issues of your assigned labels and epics nobody is on.',
   flight:
     'Your work under way: In progress issues (quiet ones first), PRs waiting for a decision, ready or in the merge queue.',
   others:
@@ -214,7 +214,7 @@ export function TodayPage() {
                   <span className="muted">
                     {data.parked}
                     {data.parked > data.limited ? ' · drafts and PRs on hold' : ''}
-                    {data.limited ? ` · ${data.limited} left out by Focus only` : ''}
+                    {data.limited ? ` · ${data.limited} left out by Team Focus only` : ''}
                   </span>
                 </p>
               ) : null}

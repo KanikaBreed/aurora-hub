@@ -1,9 +1,11 @@
 // The planners' highlights (docs/priorities.md, "Highlights"): an issue or PR
 // goes to the top of its Priority, for everyone or the people named. Here:
-// the green star a highlighted row's reason ends with and the planner's
-// star button with its popup (a note, everyone or some people, Remove).
+// the green star a highlighted row's reason ends with, the planner's star
+// button with its popup (a note, everyone or some people, Remove), and the
+// Team page's Highlighted card with its list.
 
 import {
+  IconChevronRight,
   IconLock,
   IconMessage,
   IconSearch,
@@ -28,6 +30,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { MAX_HIGHLIGHT_NOTE } from '../../src/domain/priorities';
+import { byDay, forWhom, HIGHLIGHT_TABS, type HighlightTab, inTab } from './highlighted';
 import { api, put } from './Priorities';
 import { Ago } from './time';
 import type { Access, HighlightPeopleAnswer, HighlightsAnswer } from './types';
@@ -372,9 +375,16 @@ function HighlightPopup({
   );
 }
 
-/** The Team page's list: every highlight, newest first, with its note, whom it is for, who set it, and Remove. */
-export function HighlightedList() {
+/**
+ * The Team page's Highlighted card: how many, and how many for the reader; a
+ * click opens the list, newest first and grouped by day, with tabs for whom
+ * each is for, its note, who set it, and Remove.
+ */
+export function HighlightedCard({ me }: { me: string }) {
   const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState<HighlightTab>('all');
+  const ref = useRef<HTMLDialogElement>(null);
   const { data, error } = useQuery({
     queryKey: ['highlights'],
     queryFn: () => api<HighlightsAnswer>('/api/highlights'),
@@ -383,51 +393,130 @@ export function HighlightedList() {
     mutationFn: (n: number) => api<null>(`/api/highlights/${n}`, { method: 'DELETE' }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['highlights'] }),
   });
-  if (error) return <p className="hint tone-danger">{(error as Error).message}</p>;
+  useEffect(() => {
+    const d = ref.current;
+    if (!d) return;
+    if (open && !d.open) d.showModal();
+    if (!open && d.open) d.close();
+  }, [open]);
+  useEffect(() => {
+    const d = ref.current;
+    // A click beside the list, on its backdrop, closes it.
+    const outside = (e: MouseEvent) => {
+      if (e.target === d) setOpen(false);
+    };
+    d?.addEventListener('click', outside);
+    return () => d?.removeEventListener('click', outside);
+  }, []);
   const list = data?.highlights ?? [];
+  const count = (t: HighlightTab) => inTab(list, t, me).length;
+  const groups = byDay(inTab(list, tab, me), new Date());
   return (
-    <div className="setting highlighted">
-      {list.length ? (
-        <ul className="highlighted-list" aria-label="Highlighted">
-          {list.map((h) => (
-            <li key={h.number} className="highlighted-item">
-              <IconStarFilled size={15} className="hl-mark" aria-hidden />
-              <span className="highlighted-what">
-                {h.item ? (
-                  <a href={h.item.url} target="_blank" rel="noreferrer">
-                    {h.item.kind === 'pr' ? 'PR ' : ''}#{h.number} {h.item.title}
-                  </a>
-                ) : (
-                  <span>#{h.number}</span>
-                )}
-                <span className="muted">
-                  {h.note ? ` · ${h.note}` : ''} · {h.for.length ? `for ${h.for.join(', ')}` : 'for everyone'} · by{' '}
-                  {h.setBy}, <Ago at={h.setAt} />
-                </span>
-              </span>
-              <button
-                type="button"
-                className="icon-button"
-                title="Remove the highlight"
-                aria-label={`Remove the highlight of #${h.number}`}
-                disabled={remove.isPending}
-                onClick={() => remove.mutate(h.number)}
-              >
-                <IconTrashFilled size={16} />
+    <>
+      <button
+        type="button"
+        className="card team-tile team-tile-green"
+        aria-haspopup="dialog"
+        onClick={() => {
+          setTab('all');
+          setOpen(true);
+        }}
+      >
+        <span className="team-tile-head">
+          Highlighted
+          <IconChevronRight size={16} aria-hidden />
+        </span>
+        <span className="team-tile-number">{error ? '–' : list.length}</span>
+        <span className="team-tile-line">
+          {error
+            ? (error as Error).message
+            : list.length
+              ? `${count('you')} for you · ${count('everyone')} for everyone`
+              : 'Nothing highlighted'}
+        </span>
+      </button>
+      <dialog
+        ref={ref}
+        className="dialog highlighted-dialog"
+        aria-labelledby="highlighted-title"
+        onClose={() => setOpen(false)}
+      >
+        {open ? (
+          <div className="dialog-body">
+            <header className="team-dialog-head">
+              <h2 id="highlighted-title">
+                Highlighted <span className="muted">{list.length}</span>
+              </h2>
+              <button type="button" className="button" onClick={() => setOpen(false)}>
+                Done
               </button>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="muted">
-          Nothing highlighted. The star at the end of a row of Today, Pull requests or the Board highlights it.
-        </p>
-      )}
-      {remove.error ? <p className="hint tone-danger">{remove.error.message}</p> : null}
-      <p className="hint">
-        {list.length} highlighted. Each goes to the top of its Priority, for everyone who sees it or only the people it
-        names, until its issue closes or its PR merges or closes.
-      </p>
-    </div>
+            </header>
+            <div className="segmented quiet team-dialog-tabs" role="tablist" aria-label="Whom it is for">
+              {HIGHLIGHT_TABS.map((t) => (
+                <button
+                  key={t.tab}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === t.tab}
+                  className={tab === t.tab ? 'active' : ''}
+                  onClick={() => setTab(t.tab)}
+                >
+                  {t.name} <span className="segmented-count">{count(t.tab)}</span>
+                </button>
+              ))}
+            </div>
+            <div className="team-dialog-list">
+              {groups.map((g) => (
+                <section key={g.name} aria-label={g.name}>
+                  <h3>{g.name}</h3>
+                  <ul className="highlighted-list" aria-label={g.name}>
+                    {g.items.map((h) => (
+                      <li key={h.number} className="highlighted-item">
+                        <IconStarFilled size={18} className="hl-mark" aria-hidden />
+                        <span className="highlighted-what">
+                          <span className="highlighted-title">
+                            {h.item ? (
+                              <a href={h.item.url} target="_blank" rel="noreferrer">
+                                {h.item.title}
+                              </a>
+                            ) : null}
+                            <span className="muted">
+                              {h.item?.kind === 'pr' ? 'PR ' : ''}#{h.number}
+                            </span>
+                            {forWhom(h, me) === 'you' ? <span className="tag tone-teal">For You</span> : null}
+                          </span>
+                          {h.note ? <span className="highlighted-note">{h.note}</span> : null}
+                        </span>
+                        <span className="highlighted-meta muted">
+                          {h.for.length ? `For ${h.for.join(', ')}` : 'For everyone'}
+                          <br />
+                          by {h.setBy} · <Ago at={h.setAt} /> ago
+                        </span>
+                        <button
+                          type="button"
+                          className="icon-button"
+                          title="Remove the highlight"
+                          aria-label={`Remove the highlight of #${h.number}`}
+                          disabled={remove.isPending}
+                          onClick={() => remove.mutate(h.number)}
+                        >
+                          <IconTrashFilled size={16} />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ))}
+              {groups.length ? null : (
+                <p className="empty">
+                  Nothing highlighted. The star at the end of a row of Today, Pull requests or the Board highlights it.
+                </p>
+              )}
+              {remove.error ? <p className="hint tone-danger">{remove.error.message}</p> : null}
+            </div>
+          </div>
+        ) : null}
+      </dialog>
+    </>
   );
 }

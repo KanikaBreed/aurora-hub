@@ -48,7 +48,7 @@ export const NEXT_STEP: Record<ReasonCode, string> = {
   todo: 'Start it',
   urgent: 'Start it: it is urgent',
   claimed: 'Start the issue you claimed',
-  'area-open': 'Claim it to take it on: unassigned, in your areas',
+  'area-open': 'Claim it to take it on: unassigned, in your assigned labels and epics',
   offered: 'Claim it to take it on: a planner offered it to you',
   highlighted: 'Look at it first: the planners highlighted it for you',
   'in-progress': 'Carry on with it',

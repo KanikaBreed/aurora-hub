@@ -214,11 +214,11 @@ export function ControlRoomPage() {
                 <b>Team</b>
                 <span className="muted">
                   {data.steering.focus
-                    ? `Focus: ${data.steering.focus}`
+                    ? `Team Focus: ${data.steering.focus}`
                     : data.steering.focusDue
-                      ? 'The Focus ended'
-                      : 'No Focus set'}
-                  ; who signs in, and each person's areas
+                      ? 'The Team Focus ended'
+                      : 'No Team Focus set'}
+                  ; who signs in, and everyone's assigned labels and epics
                 </span>
               </a>
               <a className="plan-steer-item" href={OFFERS_PATH} onClick={follow(OFFERS_PATH)}>
@@ -228,7 +228,7 @@ export function ControlRoomPage() {
                 </span>
               </a>
               <a className="plan-steer-item" href={teamPath('access')} onClick={follow(teamPath('access'))}>
-                <b>Who sees what</b>
+                <b>Access</b>
                 <span className="muted">what each role sees, on the Team page</span>
               </a>
             </div>
@@ -780,7 +780,8 @@ function ViewAsPicker({ people }: { people: ControlRoomModel['people'] }) {
 /** What the Control room asks of a planner about the Focus. */
 function focusDueText(d: FocusDue): string {
   if (d.why === 'date')
-    return `The Focus (${d.items}) ended on ${new Date(d.at).toLocaleDateString()}: it orders nothing now. Renew it or set a new one.`;
-  if (d.why === 'milestone') return `The Focus (${d.items}) ended: ${d.milestone} shipped. Renew it or set a new one.`;
-  return `The Focus (${d.items}) has no end yet: give it a date or a milestone.`;
+    return `The Team Focus (${d.items}) ended on ${new Date(d.at).toLocaleDateString()}: it orders nothing now. Renew it or set a new one.`;
+  if (d.why === 'milestone')
+    return `The Team Focus (${d.items}) ended: ${d.milestone} shipped. Renew it or set a new one.`;
+  return `The Team Focus (${d.items}) has no end yet: give it a date or a milestone.`;
 }

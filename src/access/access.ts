@@ -213,8 +213,8 @@ export function seesAllShared(a: Rule): boolean {
 /** The words the window and the history use for a level. */
 export const LEVEL_WORDS: Record<Level, string> = {
   all: 'all',
-  focus: 'their own, areas and Focus',
-  areas: 'their own and areas',
+  focus: 'their own, labels and Team Focus',
+  areas: 'their own and labels',
   mine: 'their own',
   none: 'none',
 };

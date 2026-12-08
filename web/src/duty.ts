@@ -7,10 +7,18 @@ import type { ReviewDuty } from '../../src/domain/priorities.js';
 /** A duty's kind, or none: the toggle in a reviewer's side panel. */
 export type DutyKind = ReviewDuty['kind'] | 'none';
 
-/** The duty in a few words: "as many as they can", "at least 20", "up to 5". */
+/** A duty's kind as the Team page names it: Off, Always First, Goal, Limit. */
+export const DUTY_NAMES: Record<DutyKind, string> = {
+  none: 'Off',
+  most: 'Always First',
+  atLeast: 'Goal',
+  upTo: 'Limit',
+};
+
+/** The duty in a few words: "always first", "goal of 20", "limit of 5". */
 export function dutyShort(duty: ReviewDuty): string {
-  if (duty.kind === 'most') return 'as many as they can';
-  return `${duty.kind === 'atLeast' ? 'at least' : 'up to'} ${duty.count}`;
+  if (duty.kind === 'most') return 'always first';
+  return `${duty.kind === 'atLeast' ? 'goal of' : 'limit of'} ${duty.count}`;
 }
 
 /** Where the week stands, for a header: "12 of 20 this week", "21 this week · 20 reached", "34 this week". */
@@ -27,18 +35,26 @@ export function weekCount(duty: ReviewDuty | null, done: number): string {
   return !duty || duty.kind === 'most' ? String(done) : `${done} of ${duty.count}`;
 }
 
-/** What the duty does, under the toggle. `count`: the number in the field. */
+/** What the duty does, in a line under the choice. `count`: the number in the field. */
 export function dutyHint(kind: DutyKind, count: number): string {
   switch (kind) {
     case 'most':
-      return 'Their PRs to review always come before their issues in Up next.';
+      return 'PRs to review always come first.';
     case 'atLeast':
-      return `Their PRs to review come before their issues until ${count} are reviewed this week, then in the team's order. Suggestions never stop.`;
+      return `PRs to review come first until ${count} are done.`;
     case 'upTo':
-      return `Once ${count} are reviewed this week, no more PRs are suggested to them until Monday; a PR a planner highlights for them still is. Their contributors' PRs then go to every reviewer at once.`;
+      return `No new PRs after ${count}, unless a planner highlights one for them. Their contributors' PRs go to other reviewers.`;
     default:
-      return "No duty: the team's order, as for everyone.";
+      return 'Same order as the rest of the team.';
   }
+}
+
+/** Where the week stands against the duty, under the count: "8 to go", "Goal reached", "2 left", "Limit reached". */
+export function weekLeft(duty: ReviewDuty | null, done: number): string {
+  if (!duty || duty.kind === 'most') return 'Each PR counts once.';
+  const left = Math.max(0, duty.count - done);
+  if (duty.kind === 'atLeast') return left ? `${left} to go` : 'Goal reached';
+  return left ? `${left} left` : 'Limit reached';
 }
 
 /** The issues Today shows at first under a duty's Issues heading, and how many more each "Show more" adds. */

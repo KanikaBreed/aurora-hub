@@ -545,6 +545,21 @@ describe('My queue with the Focus and Areas', () => {
       '#6',
     ]);
     expect(reviewsFirst.limited).toBe(0);
+
+    // Named reviewers route each PR to someone, never empty the preview of anyone's PRs.
+    const named = previewQueue(
+      {
+        ...snap(many.slice(0, 2), [issue(5)]),
+        board: [{ number: 5, boardStatus: 'Todo' }] as Snapshot['board'],
+        priorities: { focus: null, reviewsFirst: true, areas: {}, reviewers: { bob: [] } },
+      },
+      [REVIEW],
+    );
+    expect(named.up.map((u) => (u.kind === 'pr' ? `pr${u.pr.number}` : `#${u.issue.number}`))).toEqual([
+      'pr1',
+      'pr2',
+      '#5',
+    ]);
   });
 });
 
@@ -727,6 +742,63 @@ describe('the priorities routes', () => {
       "set bob's areas: render, #40, #41, #9",
       "set bob's areas: render, #40, #41",
       "set bob's areas: ui, #40, #41",
+    ]);
+  });
+
+  it('let only a planner name reviewers and their contributors, each in the history', async () => {
+    expect((await send('PUT', '/api/priorities/reviewers/bob', dev, { reviews: true })).statusCode).toBe(403);
+    // Nobody named, as before.
+    expect((await read(planner)).reviewers).toEqual([]);
+    expect((await loadTeamPriorities(db)).reviewers).toEqual({});
+
+    const name = (login: string, body: unknown) => send('PUT', `/api/priorities/reviewers/${login}`, planner, body);
+    expect((await name('Bob', { reviews: true, contributors: ['Visitor', 'visitor', 'erin'] })).statusCode).toBe(204);
+    expect((await name('dev-c', { reviews: true })).statusCode).toBe(204);
+    expect((await read(planner)).reviewers).toEqual([
+      { login: 'bob', contributors: ['visitor', 'erin'] },
+      { login: 'dev-c', contributors: [] },
+    ]);
+    // One reviewer of record each: never taken from someone silently.
+    const taken = await name('dev-c', { reviews: true, contributors: ['erin'] });
+    expect(taken.statusCode).toBe(409);
+    expect(taken.json().error).toBe("erin's reviewer of record is bob");
+    // No `contributors`: those they have stay.
+    expect((await name('bob', { reviews: true })).statusCode).toBe(204);
+    expect((await loadTeamPriorities(db)).reviewers?.bob).toEqual(['visitor', 'erin']);
+    // Bad input.
+    expect((await name('bob', {})).statusCode).toBe(400);
+    expect((await name('bob', { reviews: true, contributors: ['not a login'] })).statusCode).toBe(400);
+    expect((await name('bob', { reviews: true, contributors: ['bob'] })).statusCode).toBe(400);
+    expect((await name('bob', { reviews: true, contributors: 'erin' })).statusCode).toBe(400);
+    expect(
+      (await name('bob', { reviews: true, contributors: Array.from({ length: 51 }, (_, k) => `c${k}`) })).statusCode,
+    ).toBe(400);
+    expect((await name('bad login', { reviews: true })).statusCode).toBe(400);
+    // Taken off; none to take off is a 404.
+    expect((await name('dev-c', { reviews: false })).statusCode).toBe(204);
+    expect((await name('dev-c', { reviews: false })).statusCode).toBe(404);
+    expect((await loadTeamPriorities(db)).reviewers).toEqual({ bob: ['visitor', 'erin'] });
+    // Two planners giving one contributor two reviewers at once: one of them is refused.
+    const both = await Promise.all([
+      name('dev-d', { reviews: true, contributors: ['frank'] }),
+      name('dev-e', { reviews: true, contributors: ['frank'] }),
+    ]);
+    expect(both.map((r) => r.statusCode).sort()).toEqual([204, 409]);
+    const holder = Object.entries((await loadTeamPriorities(db)).reviewers ?? {}).filter(([, cs]) =>
+      cs.includes('frank'),
+    );
+    expect(holder).toHaveLength(1);
+    // Taken off: the contributors freed are named. The one refused was never named.
+    for (const r of ['dev-d', 'dev-e']) await name(r, { reviews: false });
+    expect((await name('bob', { reviews: false })).statusCode).toBe(204);
+    expect((await read(planner)).log.map((l: { by: string; text: string }) => `${l.by} ${l.text}`)).toEqual([
+      'Planner took bob off the reviewers, no longer of record for visitor, erin',
+      `Planner took ${holder[0]?.[0]} off the reviewers, no longer of record for frank`,
+      `Planner named ${holder[0]?.[0]} a reviewer, of record for frank`,
+      'Planner took dev-c off the reviewers',
+      'Planner named bob a reviewer, of record for visitor, erin',
+      'Planner named dev-c a reviewer',
+      'Planner named bob a reviewer, of record for visitor, erin',
     ]);
   });
 

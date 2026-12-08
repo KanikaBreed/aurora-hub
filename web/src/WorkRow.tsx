@@ -51,6 +51,8 @@ export interface RowProps {
   sinceTitle?: string;
   /** Under the row: a card's own note. */
   children?: ReactNode;
+  /** At the row's very end, after its tags and age: a control for the row itself (Today's Claim). */
+  end?: ReactNode;
   dim?: boolean;
 }
 
@@ -123,6 +125,7 @@ export function WorkRow(p: RowProps) {
             <Ago at={p.since} />
           </span>
         ) : null}
+        {p.end}
       </div>
     </li>
   );
@@ -239,6 +242,8 @@ const REASONS: Record<WorkItem['reason'], { text: string; tone?: Tone; theirs?: 
   todo: { text: 'Pick it up', theirs: 'Todo' },
   urgent: { text: 'Start it: urgent', tone: 'danger', theirs: 'Urgent, not started' },
   claimed: { text: 'Start it', theirs: 'Claimed' },
+  'area-open': { text: 'Unassigned' },
+  offered: { text: 'Offered to you', theirs: 'Offered' },
   'in-progress': { text: 'In progress' },
   'awaits-decision': { text: 'Waiting for a decision', tone: 'warn' },
   ready: { text: 'Ready to merge' },

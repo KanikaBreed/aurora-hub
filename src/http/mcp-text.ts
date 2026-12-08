@@ -3,6 +3,7 @@
 // and name from GitHub made inert, and the note that they are data written
 // by others first. Pure functions of what the read API answers.
 
+import { askedForSteps } from '../domain/pr-description.js';
 import type { Similar } from '../ideas/store.js';
 import { inert, UNTRUSTED_NOTE } from '../widgets/agent-today.js';
 import type { BenchItem, BenchModel } from '../widgets/bench.js';
@@ -330,17 +331,27 @@ const build = (b: { tag: string; name: string | null; url: string | null; publis
     : null;
 
 function benchLine(i: BenchItem): string {
-  return join([
-    `${ref(i.number, i.url)} ${inert(i.title)}`,
-    i.status && inert(i.status),
-    i.fix
-      ? `fix ${ref(i.fix.number, i.fix.url)}${i.fix.mergedAt ? ` merged ${day(i.fix.mergedAt)}` : ' still open'}`
-      : 'no fix PR',
-    i.nightly ? `in nightly ${build(i.nightly)}` : i.stable ? `in ${build(i.stable)}` : null,
-    i.since && `waiting since ${day(i.since)}`,
-    i.epic && `epic: ${inert(i.epic)}`,
-  ]);
+  return (
+    join([
+      `${ref(i.number, i.url)} ${inert(i.title)}`,
+      i.status && inert(i.status),
+      i.fix
+        ? `fix ${ref(i.fix.number, i.fix.url)}${i.fix.mergedAt ? ` merged ${day(i.fix.mergedAt)}` : ' still open'}`
+        : 'no fix PR',
+      i.nightly ? `in nightly ${build(i.nightly)}` : i.stable ? `in ${build(i.stable)}` : null,
+      i.since && `waiting since ${day(i.since)}`,
+      i.epic && `epic: ${inert(i.epic)}`,
+      i.fix && !i.fix.steps.length && i.fix.notApplicable && `no test steps: “${inert(i.fix.notApplicable)}”`,
+      i.fix && !i.fix.steps.length && !i.fix.notApplicable && askedForSteps(i.fix.createdAt) && 'gives no test steps',
+    ]) + benchSteps(i)
+  );
 }
+
+/** The fix PR's How to test, as the bench shows it: one numbered line per step, under its issue. */
+const benchSteps = (i: BenchItem) =>
+  (i.fix?.steps ?? [])
+    .map((s) => `\n  ${s.number}. ${inert(s.step)}${s.expect ? ` Expect: ${inert(s.expect)}` : ''}`)
+    .join('');
 
 /** The reader's Test bench, then the QA page's counts. */
 export function qaMarkdown(m: QaPageModel & { bench: BenchModel }): string {

@@ -4874,3 +4874,32 @@ button.hp-opt:hover {
   font-size: var(--fs-12);
   text-align: right;
 }
+
+/* The Test bench's How to test steps (web/src/Bench.tsx). */
+.bench-steps {
+  margin: var(--sp-1) 0;
+}
+.bench-steps summary {
+  cursor: pointer;
+  /* Text in the accent: the light one reads on both themes' surfaces. */
+  color: var(--violet-light);
+}
+.bench-steps ol {
+  margin: var(--sp-1) 0 0;
+  padding-left: var(--sp-4);
+}
+.bench-steps li {
+  margin-bottom: var(--sp-1);
+  /* A long URL or command in a step wraps rather than widening the row. */
+  overflow-wrap: anywhere;
+}
+/* Block, not flex: the list keeps its numbers. */
+.bench-steps li > span {
+  display: block;
+}
+.bench-expect {
+  color: var(--muted);
+}
+.bench-steps-none {
+  margin: var(--sp-1) 0;
+}

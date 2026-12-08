@@ -201,7 +201,11 @@ label missing), `assignees`, `updatedAt` and `closedAt`. Bots' issues count:
 the label says they are QA work. `bench` is the reader's [Test
 bench](dashboard.md#qa): `login`, `ready`, `notInBuild` and `coming` (each
 item `number`, `title`, `url`, `status`, `since`, `epic`, `fix` as
-`{ number, title, url, mergedAt }` with `mergedAt` null while open,
+`{ number, title, url, mergedAt, createdAt, steps, notApplicable }` with
+`mergedAt` null while open, `steps` its How to test as
+`{ number, step, expect }`, written by its author (empty when it has
+none), and `notApplicable` the author's line when they wrote there is
+nothing to test (else null),
 `nightly` and `stable` as `{ tag, name, url, publishedAt }` or null),
 `latest` (`nightly` and `stable`, each with its `assets` as
 `{ name, url }`, and `inNightly`) and `crashes` (`signature`, `title`,
@@ -372,19 +376,19 @@ an agent that takes tools rather than addresses, with a read token
 or does over HTTP, as each asks the API itself with the caller's
 credentials:
 
-| Tool            | Arguments                                                                                     | Answers as                                                                                                                                                 |
-| --------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `today`         | `role` (a hat or `all`), `stages` (a list)                                                    | `/api/v1/today` (with an output schema)                                                                                                                    |
-| `issue`         | `number`                                                                                      | `/api/issues/:number`                                                                                                                                      |
-| `pull_request`  | `number`                                                                                      | `/api/prs/:number`                                                                                                                                         |
-| `search`        | `query`                                                                                       | `/api/search?q=`                                                                                                                                           |
-| `contribute`    | none                                                                                          | `/api/contribute`                                                                                                                                          |
-| `ideas`         | none                                                                                          | `/api/ideas`                                                                                                                                               |
-| `similar_ideas` | `title`                                                                                       | `/api/ideas/similar?q=`                                                                                                                                    |
-| `propose_idea`  | `title`, `body`, `areas`                                                                      | `POST /api/ideas`: an idea in the reader's name, with no vote ([Ideas](ideas.md))                                                                          |
-| `test_bench`    | none                                                                                          | `/api/qa`: the reader's Test bench (to test, the fix's build, the latest builds, crashes) and the QA counts; refused without QA in their access            |
-| `releases`      | `count` (1–50, 3 by default)                                                                  | `/api/releases?count=`: the stable releases with their merged PRs, and what merged since the latest                                                        |
-| `board`         | `list` (a board Status in any case, `epics` or `all`, the default), `words` (up to 8), `mine` | `/api/board`: the repository's open issues on that list, by Priority (Triage oldest first), and every list's count and name; a list that isn't one says so |
+| Tool            | Arguments                                                                                     | Answers as                                                                                                                                                                |
+| --------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `today`         | `role` (a hat or `all`), `stages` (a list)                                                    | `/api/v1/today` (with an output schema)                                                                                                                                   |
+| `issue`         | `number`                                                                                      | `/api/issues/:number`                                                                                                                                                     |
+| `pull_request`  | `number`                                                                                      | `/api/prs/:number`                                                                                                                                                        |
+| `search`        | `query`                                                                                       | `/api/search?q=`                                                                                                                                                          |
+| `contribute`    | none                                                                                          | `/api/contribute`                                                                                                                                                         |
+| `ideas`         | none                                                                                          | `/api/ideas`                                                                                                                                                              |
+| `similar_ideas` | `title`                                                                                       | `/api/ideas/similar?q=`                                                                                                                                                   |
+| `propose_idea`  | `title`, `body`, `areas`                                                                      | `POST /api/ideas`: an idea in the reader's name, with no vote ([Ideas](ideas.md))                                                                                         |
+| `test_bench`    | none                                                                                          | `/api/qa`: the reader's Test bench (to test, the fix's build and its How to test steps, the latest builds, crashes) and the QA counts; refused without QA in their access |
+| `releases`      | `count` (1–50, 3 by default)                                                                  | `/api/releases?count=`: the stable releases with their merged PRs, and what merged since the latest                                                                       |
+| `board`         | `list` (a board Status in any case, `epics` or `all`, the default), `words` (up to 8), `mine` | `/api/board`: the repository's open issues on that list, by Priority (Triage oldest first), and every list's count and name; a list that isn't one says so                |
 
 Each answers Markdown to read (`src/http/mcp-text.ts`), and the API's
 JSON as structured content. The Markdown opens with the note that titles

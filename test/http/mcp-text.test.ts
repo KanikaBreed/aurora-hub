@@ -400,13 +400,82 @@ describe('MCP Markdown', () => {
             url: 'https://github.com/o/r/issues/1',
             status: 'Waiting Review',
             since: '2026-12-01T00:00:00Z',
-            fix: { number: 2, title: '', url: 'https://github.com/o/r/pull/2', mergedAt: '2026-12-02T00:00:00Z' },
+            fix: {
+              number: 2,
+              title: '',
+              url: 'https://github.com/o/r/pull/2',
+              mergedAt: '2026-12-02T00:00:00Z',
+              createdAt: '2026-12-10T00:00:00Z',
+              steps: [
+                { number: 1, step: 'Open the **map**.', expect: 'the fog thins.' },
+                { number: 2, step: 'Fly over it.', expect: '' },
+              ],
+              notApplicable: null,
+            },
             nightly: b,
             stable: null,
             epic: null,
           },
         ],
-        notInBuild: [],
+        notInBuild: [
+          {
+            number: 4,
+            title: 'Fixed 4',
+            url: 'https://github.com/o/r/issues/4',
+            status: null,
+            since: null,
+            fix: {
+              number: 14,
+              title: '',
+              url: 'https://github.com/o/r/pull/14',
+              mergedAt: '2026-12-03T00:00:00Z',
+              createdAt: '2026-12-10T00:00:00Z',
+              steps: [],
+              notApplicable: '_Not applicable: CI only._',
+            },
+            nightly: null,
+            stable: null,
+            epic: null,
+          },
+          {
+            number: 5,
+            title: 'Fixed 5',
+            url: 'https://github.com/o/r/issues/5',
+            status: null,
+            since: null,
+            fix: {
+              number: 15,
+              title: '',
+              url: 'https://github.com/o/r/pull/15',
+              mergedAt: '2026-12-03T00:00:00Z',
+              createdAt: '2026-12-10T00:00:00Z',
+              steps: [],
+              notApplicable: null,
+            },
+            nightly: null,
+            stable: null,
+            epic: null,
+          },
+          {
+            number: 6,
+            title: 'Fixed 6',
+            url: 'https://github.com/o/r/issues/6',
+            status: null,
+            since: null,
+            fix: {
+              number: 16,
+              title: '',
+              url: 'https://github.com/o/r/pull/16',
+              mergedAt: '2026-12-03T00:00:00Z',
+              createdAt: '2026-12-01T00:00:00Z',
+              steps: [],
+              notApplicable: null,
+            },
+            nightly: null,
+            stable: null,
+            epic: null,
+          },
+        ],
         coming: [
           {
             number: 3,
@@ -432,6 +501,14 @@ describe('MCP Markdown', () => {
     expect(md).toContain(
       '- [#1](https://github.com/o/r/issues/1) Fog \\*\\*now\\*\\* · Waiting Review · fix [#2](https://github.com/o/r/pull/2) merged 2026-12-02 · in nightly',
     );
+    // The fix's How to test, under its issue, as written by its author and made inert.
+    expect(md).toContain(
+      'waiting since 2026-12-01\n  1. Open the \\*\\*map\\*\\*. Expect: the fog thins.\n  2. Fly over it.\n',
+    );
+    // No steps: the author's words, said when the PR was asked for them, nothing for an older one.
+    expect(md).toContain('merged 2026-12-03 · no test steps: “\\_Not applicable: CI only.\\_”\n');
+    expect(md).toContain('[#15](https://github.com/o/r/pull/15) merged 2026-12-03 · gives no test steps\n');
+    expect(md).toContain('[#16](https://github.com/o/r/pull/16) merged 2026-12-03\n');
     expect(md).toContain(
       '## Coming: not ready to test yet\n\n- [#3](https://github.com/o/r/issues/3) Later · In progress · no fix PR · epic: Weather',
     );

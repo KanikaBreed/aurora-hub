@@ -260,6 +260,7 @@ describe('a Pass', () => {
       },
       fixes: [52],
       noPass: null,
+      draft: null,
     });
 
     // A marker typed in the text is taken out: only the Hub's carries the verdict.
@@ -600,5 +601,64 @@ describe('a report read back from GitHub (PR 9b)', () => {
     await report(35, 'fail', 'Still broken.');
     await work();
     expect(await standingReports(db)).toEqual([fail]);
+  });
+});
+
+describe("an agent's report drafted (PR 10)", () => {
+  const agentDraft = async (n: number, body: object, person = ANN) => {
+    const t = await createApiToken(db, person.id, 'read', new Date());
+    return app.inject({
+      method: 'POST',
+      url: `/api/qa/test/${n}/run/draft`,
+      headers: { authorization: `Bearer ${t?.token}` },
+      payload: body,
+    });
+  };
+
+  it("waits on the test page and the tester's Today, and goes once they post their report", async () => {
+    // No test under way: nothing to draft a report of.
+    expect((await agentDraft(35, { kind: 'report', verdict: 'fail', text: 'Step 2 fails.' })).json()).toMatchObject({
+      code: 'none',
+    });
+    await tested(35, ['passed', 'failed']);
+    const res = await agentDraft(35, { kind: 'report', verdict: 'fail', text: 'Step 2 fails.' });
+    expect(res.statusCode).toBe(201);
+    expect((await read('/api/qa/test/35')).json().report.draft).toMatchObject({
+      kind: 'report',
+      verdict: 'fail',
+      text: '**QA: ❌ Fail**\n\nStep 2 fails.',
+      via: 'agent',
+    });
+    await widgets.refresh();
+    const items = (await read('/api/me/work')).json().items as { key: string; reason: string; kind: string }[];
+    expect(items.find((i) => i.key === 'draft-35')).toMatchObject({ reason: 'agent-draft', kind: 'test' });
+    expect(await rows()).toEqual([]);
+    await report(35, 'fail', 'Step 2 fails.');
+    expect((await db.select().from((await import('../../src/db/schema.js')).drafts)).map((d) => d.issueNumber)).toEqual(
+      [],
+    );
+  });
+
+  it('is checked as posting it: Pass on a clean checklist only; starts with its verdict; goes with the test', async () => {
+    await tested(35, ['passed', 'failed']);
+    const pass = await agentDraft(35, { kind: 'report', verdict: 'pass', text: 'Fine.' });
+    expect(pass.statusCode).toBe(409);
+    expect(pass.json()).toMatchObject({
+      code: 'not-clean',
+      error: 'Pass needs every step passed or skipped: 1 failed',
+    });
+    await agentDraft(35, { kind: 'report', verdict: 'fail', text: 'Step 2 fails.' });
+    expect((await read('/api/qa/test/35')).json().report.draft.text).toBe('**QA: ❌ Fail**\n\nStep 2 fails.');
+    // Dropped with its test: nothing left to report on.
+    await send('POST', '/api/qa/test/35/run/drop');
+    const { drafts } = await import('../../src/db/schema.js');
+    expect(await db.select().from(drafts)).toEqual([]);
+  });
+
+  it("is the issue's QA's alone, with a verdict", async () => {
+    await tested(35, ['passed', 'passed']);
+    expect((await agentDraft(35, { kind: 'report', verdict: 'pass', text: 'Fine.' }, BEN)).statusCode).toBe(404);
+    expect((await agentDraft(35, { kind: 'report', text: 'Fine.' })).json().error).toMatch(/verdict/);
+    expect((await agentDraft(35, { kind: 'comment', text: 'Fine.' })).json().error).toMatch(/kind/);
   });
 });

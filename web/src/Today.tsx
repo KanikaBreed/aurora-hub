@@ -39,6 +39,9 @@ import { useViewAs } from './viewAs';
 import { forMoreDays, HighlightMark, prReason, reasonOf, recordWords, Tag, WorkRow } from './WorkRow';
 import { focusText, useWidget } from './widgets';
 
+/** The My PRs page: the whole list, with the merged ones (web/src/MyPrs.tsx). */
+const MY_PRS = '/my-prs';
+
 /** The PRs held for their reviewer of record named under Up next; the rest counted, so it stays a note. */
 const HELD_SHOWN = 5;
 
@@ -227,7 +230,12 @@ export function TodayPage() {
           </h2>
           <MyEpics epics={data.epics} />
           {view === 'all' || reports ? <DoneToday done={data.done} /> : null}
-          {view === 'all' || reports ? <MyPrs login={data.login} /> : null}
+          {view === 'all' || reports ? (
+            <MyPrs
+              login={data.login}
+              to={viewAs ? null : wears('dev') ? MY_PRS : wears('contributor') ? '/contribute' : null}
+            />
+          ) : null}
           {reports ? <MyMachines login={data.login} /> : null}
           <MainPanel />
         </aside>
@@ -470,17 +478,25 @@ const STEPS = [
 ] as const;
 
 /** Your open PRs, each through the pipeline's steps (src/domain/pipeline.ts), as Pull requests places them. */
-function MyPrs({ login }: { login: string }) {
+/** `to`: the page with the whole list, the reader's own (none under View as: it would be the planner's). */
+function MyPrs({ login, to }: { login: string; to: string | null }) {
   const { data } = useWidget<PullsModel<PrView>>('pulls');
   const openPr = useOpenPr();
   const mine = (data?.rows ?? []).filter((r) => r.pr.author?.toLowerCase() === login.toLowerCase());
   if (!data || !mine.length) return null;
   return (
     <section className="side-panel" aria-labelledby="my-prs">
-      <h3 id="my-prs">My PRs</h3>
+      <h3 id="my-prs">
+        {to ? (
+          <a href={to} onClick={follow(to)}>
+            My PRs
+          </a>
+        ) : (
+          'My PRs'
+        )}
+      </h3>
       <ul className="my-prs">
         {mine.map((r) => {
-          // A draft sits before review; waiting on its author (red CI, changes asked), back at review.
           // A draft sits before review; waiting on its author (red CI, changes asked), back at review;
           // held (on hold, waiting for a slot), out of the steps.
           const held = r.lane === 'held';

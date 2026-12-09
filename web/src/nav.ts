@@ -79,6 +79,18 @@ export const NAV: NavPage[] = [
     shows: any('dev', 'maintainer'),
   },
   {
+    // Their own PRs by whose move it is, and the ones merged lately: a contributor's are on Contribute.
+    id: 'my-prs',
+    label: 'My PRs',
+    path: '/my-prs',
+    zone: 'me',
+    hint: 'your pull requests by whose move it is, their review claims; merged lately, and the builds that carry them',
+    needs: 'prs',
+    shows: any('dev', 'maintainer'),
+    // A contributor's are on Contribute (the owner's choice): search doesn't send them here either.
+    only: any('dev', 'maintainer'),
+  },
+  {
     id: 'qa',
     // A QA's own: their bench. A planner's entry for the same page is QA, under Team.
     label: 'Test bench',

@@ -108,6 +108,7 @@ export const REASON_CODES = [
   'reviewing',
   're-review',
   'to-test',
+  'qa-failed',
   // act: a maintainer's
   'runs-to-approve',
   'decision',
@@ -221,6 +222,8 @@ export interface WorkItem {
   tasks: TaskRef[];
   /** A PR to review whose author has a reviewer of record: who, and until when it is theirs alone. */
   record?: ReviewRecord;
+  /** The QA's report a `qa-failed` item is about: the tester, when, and its comment (#101, PR 9b). */
+  report?: { by: string; at: string; url: string | null };
 }
 
 export interface MyWork {
@@ -244,6 +247,35 @@ export interface MyWork {
    * "up to" reached, no more PRs suggested until Monday.
    */
   reviewWeek?: { duty: ReviewDuty; done: number; first: boolean; capped: boolean };
+}
+
+/** GitHub's clock against the Hub's: a board change this soon after the Hub's own move is that move. */
+const MOVE_MARGIN_MS = 10 * 60_000;
+
+/**
+ * Whether a dev picked up an issue whose fix failed the QA's test (the
+ * owner's choice): In progress or Done; its board Status moved since to
+ * anything but Todo; back to Todo after the Hub's own move to Todo
+ * (`movedAt`), so through another column; or a PR naming it, anyone's,
+ * opened or pushed since: someone is on it again.
+ */
+export function pickedUp(
+  snap: Pick<Snapshot, 'prs'>,
+  number: number,
+  fail: { at: string; movedAt: string | null },
+  status: string | null,
+  statusSince: string | null,
+): boolean {
+  const after = (t: string | null | undefined, from: string, margin = 0) =>
+    !!t && Date.parse(t) > Date.parse(from) + margin;
+  if (status === 'In progress' || status === 'Done') return true;
+  if (status !== 'Todo' && after(statusSince, fail.at)) return true;
+  if (status === 'Todo' && fail.movedAt && after(statusSince, fail.movedAt, MOVE_MARGIN_MS)) return true;
+  return snap.prs.some(
+    (p) =>
+      (p.closesIssues.includes(number) || (p.refsIssues ?? []).includes(number)) &&
+      (after(p.createdAt, fail.at) || after(p.state.lastAuthoredCommitAt, fail.at)),
+  );
 }
 
 /** Who the work is built for, beyond their login: the roles of their sign-in teams and logins. */
@@ -589,11 +621,13 @@ export function buildMyWork(login: string, snap: Snapshot, who: WorkFor = {}): M
   const onBoard = new Map(snap.board.map((b) => [b.number, b]));
   const claimed = new Set((snap.claims ?? []).filter((c) => same(c.login, login)).map((c) => c.number));
   const issues: Draft[] = [];
+  const failed = new Map((snap.qaReports ?? []).filter((r) => r.verdict === 'fail').map((r) => [r.number, r]));
   for (const i of snap.issues) {
     const b = onBoard.get(i.number);
     if (isEpic(i) || (b && isEpic(b)) || !(b?.assignees ?? i.assignees).some((a) => same(a, login))) continue;
     const status = b?.boardStatus ?? null;
     const claim = claimed.has(i.number);
+    const fail = failed.get(i.number);
     const updated = b?.updatedAt ?? i.updatedAt;
     const linked = prsOf.get(i.number) ?? [];
     const urgent = i.priority === 'Urgent' && (status === 'Triage' || status === 'Todo');
@@ -624,6 +658,16 @@ export function buildMyWork(login: string, snap: Snapshot, who: WorkFor = {}): M
                 age: ageOf('review', since, now, { slow: snap.staleDays * 24, stuck: snap.staleDays * 48 }),
               }
             : {}),
+        }),
+      );
+    else if (fail && !pickedUp(snap, i.number, fail, status, b?.statusSince ?? null))
+      // Their fix failed the QA's test (#101, PR 9b): to act on, until they pick it up again (the owner's choice).
+      act.push(
+        item({
+          reason: 'qa-failed',
+          why: `${fail.login}'s test failed`,
+          since: fail.at,
+          report: { by: fail.login, at: fail.at, url: fail.url },
         }),
       );
     else if (status === TO_TEST) others.push(item({ reason: 'with-qa', why: 'with the QA' }));

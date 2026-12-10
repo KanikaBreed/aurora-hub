@@ -35,6 +35,10 @@ export const KIND_TITLES: Record<Kind, string> = {
 export const TITLE_MAX = 120;
 /** An editor's hint to redraft an auto entry with, at most (src/showcase/drafter.ts). */
 export const HINT_MAX = 200;
+/** A release plan's headline, at most: a line. */
+export const HEADLINE_MAX = 120;
+/** A release plan's highlights, at most. */
+export const HIGHLIGHTS_MAX = 3;
 export const BLURB_MAX = 1000;
 /** The PRs one entry tells of, at most. */
 export const PRS_MAX = 30;
@@ -201,6 +205,8 @@ export interface ShowcaseEntry {
    * written entry, or none drafted yet.
    */
   draft: AutoDraft | null;
+  /** One of its release's highlights, as its accepted plan says (src/showcase/plan.ts). */
+  highlight: boolean;
 }
 
 export interface AutoDraft {
@@ -222,11 +228,61 @@ export interface ShowcaseGroup {
   name: string | null;
   url: string | null;
   publishedAt: string | null;
-  /** New, then Improved, then Fixed; in each, the newest merge first. Written and auto alike. */
+  /**
+   * By section; in each, the accepted plan's order, then the newest merge
+   * first. Written and auto alike.
+   */
   entries: ShowcaseEntry[];
   /** The editors': the PRs left out. */
   leftOut: LeftOutPr[];
+  /**
+   * Its plan's key in showcase_release_plans: its tag, or for the next
+   * release `next@<the latest release's tag>`. A release published keeps
+   * the plan made while it was the next one (`next@<the release before>`).
+   */
+  planKey: string;
+  /** Its plan in use's headline: everyone's; none while it names an entry held since. */
+  headline: string | null;
+  /** Its plan in use's highlights, by one of their PRs, the most first. */
+  highlights: number[];
+  /** The editors': its plan, suggested and in use; null for the readers, or none. */
+  plan: GroupPlan | null;
 }
+
+/** A release's plan as its editors read it. */
+export interface GroupPlan extends StoredPlan {
+  /** Its headline is kept from the readers: it names an entry held until released since it was used. */
+  headlineHeld: boolean;
+}
+
+/**
+ * A release plan (src/showcase/plan.ts): a headline, the entries a reader
+ * should see first, an order by what users notice, and entries that are
+ * one feature. An entry is named by one of its PRs: folded or written
+ * meanwhile, it is still found.
+ */
+export interface ReleasePlan {
+  headline: string;
+  /** Entries by one of their PRs, HIGHLIGHTS_MAX at most. */
+  highlights: number[];
+  /** Entries by one of their PRs, the one users notice most first. */
+  order: number[];
+  /** Entries that are one feature, by one of their PRs, with the words of the entry they'd make. */
+  folds: { entries: number[]; title: string; blurb: string }[];
+}
+
+/** What is kept of a release's plan (showcase_release_plans). */
+export interface StoredPlan {
+  suggestion: ReleasePlan | null;
+  suggestedBy: string | null;
+  suggestedAt: string | null;
+  accepted: Pick<ReleasePlan, 'headline' | 'highlights' | 'order'> | null;
+  acceptedBy: string | null;
+  acceptedAt: string | null;
+}
+
+/** The next release's plan key, after this release (none yet: ''). */
+export const nextPlanKey = (after: string | null) => `next@${after ?? ''}`;
 
 export interface ShowcaseModel {
   /** Whether the reader writes entries: a planner or a community manager. */
@@ -250,6 +306,8 @@ interface Input {
   canEdit: boolean;
   /** Whether the Hub drafts entries (a Claude API key). */
   drafting?: boolean;
+  /** The releases' plans, by their key (ShowcaseGroup.planKey). */
+  plans?: ReadonlyMap<string, StoredPlan>;
 }
 
 // An entry's PRs come the newest first.
@@ -263,6 +321,7 @@ export function buildShowcase({
   drafts,
   canEdit,
   drafting = false,
+  plans,
 }: Input): ShowcaseModel {
   const groups = [
     { tag: null, name: null, url: null, publishedAt: null, prs: releases.unreleased.prs },
@@ -272,6 +331,8 @@ export function buildShowcase({
   const groupOf = new Map(groups.flatMap((g, i) => g.prs.map((p) => [p.number, i] as const)));
   const told = new Set<number>();
   const entriesIn = groups.map((): ShowcaseEntry[] => []);
+  // The PRs of each group's held entries, the readers' too, though they don't see them.
+  const heldIn = groups.map(() => new Set<number>());
   for (const e of entries) {
     const prs = e.prs
       .map((n) => byNumber.get(n))
@@ -282,9 +343,17 @@ export function buildShowcase({
     if (!prs.length) continue;
     const at = groupOf.get(prs[0].number) as number;
     // Held until its release is out: the next one's is the editors' alone.
+    if (e.held) for (const n of e.prs) heldIn[at]?.add(n);
     if (e.held && at === 0 && !canEdit) continue;
     const read = new Set(prs.map((p) => p.number));
-    entriesIn[at].push({ ...e, auto: false, prs, olderPrs: e.prs.filter((n) => !read.has(n)), draft: null });
+    entriesIn[at].push({
+      ...e,
+      auto: false,
+      prs,
+      olderPrs: e.prs.filter((n) => !read.has(n)),
+      draft: null,
+      highlight: false,
+    });
   }
   const shown = groups.map((g, i): ShowcaseGroup => {
     const leftOut: LeftOutPr[] = [];
@@ -306,16 +375,47 @@ export function buildShowcase({
           updatedBy: null,
           updatedAt: null,
           draft: (canEdit && drafts?.get(p.number)) || null,
+          highlight: false,
         });
     }
-    const order = (e: ShowcaseEntry) => KINDS.indexOf(e.kind);
+    // The next release's plan is kept by the release it follows: published, the release takes it.
+    const own = g.tag ?? nextPlanKey(groups[1]?.tag ?? null);
+    const before = i > 0 ? (groups[i + 1]?.tag ?? (releases.older === 0 ? null : undefined)) : undefined;
+    const taken = before !== undefined ? nextPlanKey(before) : null;
+    const key = plans?.has(own) || !taken || !plans?.has(taken) ? own : taken;
+    const stored = plans?.get(key) ?? null;
+    // Where a plan names an entry, by any of its PRs: -1 when it doesn't.
+    const named = (e: ShowcaseEntry, list: readonly number[]) => {
+      const at = e.prs.map((p) => list.indexOf(p.number)).filter((x) => x >= 0);
+      return at.length ? Math.min(...at) : -1;
+    };
+    // A plan in use applies only to the release it names entries of.
+    const accepted =
+      stored?.accepted && entriesIn[i].some((e) => named(e, stored.accepted?.order ?? []) >= 0)
+        ? stored.accepted
+        : null;
+    // An entry held since the plan was used: its headline may tell of it, so it waits for the release too.
+    const headlineHeld = !!accepted && g.tag === null && accepted.order.some((n) => heldIn[i]?.has(n));
+    // The accepted order first, then what it doesn't name (merged since), the newest first.
+    const rank = (e: ShowcaseEntry) => {
+      const at = accepted ? named(e, accepted.order) : -1;
+      return at < 0 ? Number.MAX_SAFE_INTEGER : at;
+    };
+    const section = (e: ShowcaseEntry) => KINDS.indexOf(e.kind);
+    const shownEntries = entriesIn[i]
+      .map((e) => ({ ...e, highlight: !!accepted && named(e, accepted.highlights) >= 0 }))
+      .sort((a, b) => section(a) - section(b) || rank(a) - rank(b) || newest(b).localeCompare(newest(a)));
     return {
       tag: g.tag,
       name: g.name,
       url: g.url,
       publishedAt: g.publishedAt,
-      entries: entriesIn[i].sort((a, b) => order(a) - order(b) || newest(b).localeCompare(newest(a))),
+      entries: shownEntries,
       leftOut: canEdit ? leftOut : [],
+      planKey: key,
+      headline: headlineHeld ? null : accepted?.headline || null,
+      highlights: accepted?.highlights ?? [],
+      plan: canEdit && stored ? { ...stored, headlineHeld } : null,
     };
   });
   return { canEdit, drafting: canEdit && drafting, next: shown[0], releases: shown.slice(1), older: releases.older };
@@ -331,6 +431,14 @@ export function showcaseMarkdown(g: ShowcaseGroup, { titlesOnly = false }: { tit
   const heading = g.tag ? `## ${g.name?.trim() || g.tag}` : '## Coming in the next release';
   const entries = g.entries.filter((e) => g.tag || !e.held);
   const parts = [heading];
+  // The accepted plan's headline, and its highlights first, as the page shows them.
+  if (g.headline) parts.push(g.headline);
+  // The most first, as the plan says.
+  const rankOf = (e: ShowcaseEntry) =>
+    Math.min(...e.prs.map((p) => g.highlights.indexOf(p.number)).filter((x) => x >= 0));
+  const highlights = entries.filter((e) => e.highlight).sort((a, b) => rankOf(a) - rankOf(b));
+  if (g.headline && highlights.length)
+    parts.push('### ⭐ Highlights', highlights.map((e) => `- **${e.title.trim()}**`).join('\n'));
   for (const kind of KINDS) {
     const of = entries.filter((e) => e.kind === kind);
     if (!of.length) continue;

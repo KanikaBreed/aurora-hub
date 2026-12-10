@@ -1,0 +1,319 @@
+// The Showcase's rules (src/widgets/showcase.ts): entries under the release
+// of their newest PR, what waits to be written, what is left out, held
+// entries, the changelog.
+
+import { describe, expect, it } from 'vitest';
+import { buildReleases, type ReleasePr, type ReleaseRow } from '../../src/widgets/releases.js';
+import {
+  AUTO_BLURB_MAX,
+  areasOf,
+  autoBlurb,
+  autoTitle,
+  buildShowcase,
+  canEditShowcase,
+  type EntryRow,
+  entryDraftOf,
+  isInternal,
+  type Mark,
+  type ShowcaseGroup,
+  showcaseMarkdown,
+  suggestedKind,
+  typeOf,
+  withoutHtml,
+} from '../../src/widgets/showcase.js';
+
+const rel = (tag: string, publishedAt: string): ReleaseRow => ({
+  tag,
+  name: `Aurora Viewer ${tag}`,
+  url: null,
+  prerelease: false,
+  publishedAt,
+});
+const pr = (number: number, title: string, mergedAt: string): ReleasePr => ({
+  number,
+  title,
+  url: `https://github.com/x/pull/${number}`,
+  author: 'dana',
+  mergedBy: 'pm',
+  mergedAt,
+});
+const entry = (id: number, prs: number[], over: Partial<EntryRow> = {}): EntryRow => ({
+  id,
+  kind: 'new',
+  title: `Entry ${id}`,
+  blurb: '',
+  held: false,
+  prs,
+  updatedBy: 'cm',
+  updatedAt: '2026-12-01T00:00:00.000Z',
+  ...over,
+});
+
+const RELEASES = [rel('v1.0', '2026-11-10T00:00:00.000Z'), rel('v1.1', '2026-11-20T00:00:00.000Z')];
+const MERGED = [
+  pr(1, 'feat(ui): a dark theme', '2026-11-05T00:00:00.000Z'),
+  pr(2, 'feat(ui): the dark theme for menus', '2026-11-12T00:00:00.000Z'),
+  pr(3, 'fix(render): cloud shadows', '2026-11-15T00:00:00.000Z'),
+  pr(4, 'ci: cache the build', '2026-11-16T00:00:00.000Z'),
+  pr(5, 'fix(net): a crash on teleport', '2026-11-25T00:00:00.000Z'),
+  pr(6, 'chore: update the icons', '2026-11-26T00:00:00.000Z'),
+  pr(7, 'perf(render): faster water', '2026-11-27T00:00:00.000Z'),
+];
+const BODIES = new Map<number, string | null>([
+  [
+    5,
+    '## What it is for\n\nTeleporting home no longer **crashes** the viewer. See [the report](https://example.org/r).\n\n## Tests\n\n- [x] ran it',
+  ],
+]);
+const model = (entries: EntryRow[], marks: [number, Mark][] = [], canEdit = true) =>
+  buildShowcase({
+    releases: buildReleases(RELEASES, MERGED, 5),
+    entries,
+    marks: new Map(marks),
+    bodies: BODIES,
+    canEdit,
+  });
+/** A group's entries: a written one by its id, an auto one by its PR. */
+const keys = (g: ShowcaseGroup) => g.entries.map((e) => (e.auto ? `#${e.prs[0]?.number}` : e.id));
+
+describe('the Showcase', () => {
+  it('gives every PR no entry tells of an auto entry, from its title and its "What it is for"', () => {
+    const m = model([]);
+    // Fixes before Performance, as in the release notes.
+    expect(keys(m.next)).toEqual(['#5', '#7']);
+    expect(m.next.entries[0]).toEqual({
+      id: null,
+      auto: true,
+      kind: 'fixed',
+      title: 'A crash on teleport',
+      blurb: 'Teleporting home no longer crashes the viewer. See the report.',
+      held: false,
+      prs: [MERGED[4]],
+      olderPrs: [],
+      updatedBy: null,
+      updatedAt: null,
+    });
+    // No description read: no blurb.
+    expect(m.next.entries[1]).toMatchObject({ kind: 'performance', title: 'Faster water', blurb: '' });
+  });
+
+  it('puts a written entry under the release of its newest PR, its PRs no longer auto', () => {
+    // The dark theme took two PRs, across v1.0 and v1.1: folded into one line, in v1.1.
+    const m = model([entry(1, [1, 2])]);
+    expect(m.releases.map((g) => [g.tag, keys(g)])).toEqual([
+      ['v1.1', [1, '#3']],
+      ['v1.0', []],
+    ]);
+    expect(m.releases[0].entries[0].prs.map((p) => p.number)).toEqual([2, 1]);
+    expect(m.releases[0].entries[0].auto).toBe(false);
+  });
+
+  it('leaves out the internal types unless shown, and any PR an editor hid', () => {
+    const m = model(
+      [],
+      [
+        [6, 'shown'],
+        [7, 'hidden'],
+      ],
+    );
+    // A chore shown is among the Other changes, last.
+    expect(keys(m.next)).toEqual(['#5', '#6']);
+    expect(m.next.leftOut.map((p) => [p.number, p.why])).toEqual([[7, 'hidden']]);
+    expect(m.releases[0].leftOut.map((p) => [p.number, p.why])).toEqual([[4, 'internal']]);
+  });
+
+  it("orders the entries as the Viewer's release notes do, then by their newest merge, written and auto alike", () => {
+    const m = model([entry(1, [5], { kind: 'performance' }), entry(2, [6], { kind: 'fixed' })]);
+    expect(m.next.entries.map((e) => [e.kind, e.auto ? 'auto' : e.id])).toEqual([
+      ['fixed', 2],
+      ['performance', 'auto'],
+      ['performance', 1],
+    ]);
+  });
+
+  it('keeps a held entry of the next release from the readers, and shows it once released', () => {
+    const entries = [entry(1, [5], { held: true, kind: 'fixed' }), entry(2, [3], { held: true, kind: 'fixed' })];
+    expect(keys(model(entries).next)).toEqual([1, '#7']);
+    const reader = model(entries, [], false);
+    // Held: no auto entry of its PR either.
+    expect(keys(reader.next)).toEqual(['#7']);
+    // Released: everyone reads it.
+    expect(keys(reader.releases[0])).toEqual(['#2', 2]);
+  });
+
+  it('gives the readers the entries, not what is left out', () => {
+    const m = model([entry(1, [7])], [], false);
+    expect(m.canEdit).toBe(false);
+    expect(keys(m.next)).toEqual([1, '#5']);
+    expect(m.next.leftOut).toEqual([]);
+  });
+
+  it('drops an entry whose PRs all merged before the releases read', () => {
+    const m = buildShowcase({
+      releases: buildReleases(RELEASES, MERGED.slice(2), 1),
+      entries: [entry(1, [1])],
+      marks: new Map(),
+      bodies: new Map(),
+      canEdit: true,
+    });
+    expect([m.next, ...m.releases].flatMap((g) => g.entries).filter((e) => !e.auto)).toEqual([]);
+  });
+
+  it("keeps an entry's PRs of an older release than was read, for its edit to send back", () => {
+    // v1.1 alone read: #1 merged in v1.0.
+    const m = buildShowcase({
+      releases: buildReleases(RELEASES, MERGED, 1),
+      entries: [entry(1, [1, 2])],
+      marks: new Map(),
+      bodies: new Map(),
+      canEdit: true,
+    });
+    expect(m.releases[0].entries[0]).toMatchObject({ id: 1, olderPrs: [1] });
+    expect(m.releases[0].entries[0].prs.map((p) => p.number)).toEqual([2]);
+  });
+});
+
+describe('an auto entry', () => {
+  it('takes its title from the PR, without its type', () => {
+    expect(autoTitle('fix(render): cloud shadows')).toBe('Cloud shadows');
+    expect(autoTitle('feat!: a breaking change')).toBe('A breaking change');
+    expect(autoTitle('Update the clouds')).toBe('Update the clouds');
+    expect(autoTitle('fix: ')).toBe('Fix:');
+  });
+
+  it("takes its blurb from the description's What it is for, plain, a few sentences", () => {
+    expect(autoBlurb(null)).toBe('');
+    expect(autoBlurb('## What changes\n\n- a thing')).toBe('');
+    expect(
+      autoBlurb(
+        '<!-- guidance -->\n## What it is for\n\n> Chat tabs keep `their` order.\n- And ![img](x.png)<br>more.\n\n## Tests\nx',
+      ),
+    ).toBe('Chat tabs keep their order. And more.');
+    // A tag split to slip through one pass leaves no tag either.
+    expect(autoBlurb('## What it is for\n\nA <<script>script>alert(1)<</script>/script> fix.')).toBe('A alert(1) fix.');
+    const long = `## What it is for\n\n${'A sentence that goes on. '.repeat(30)}`;
+    const cut = autoBlurb(long);
+    expect(cut.length).toBeLessThanOrEqual(AUTO_BLURB_MAX);
+    expect(cut.endsWith('on.')).toBe(true);
+  });
+});
+
+describe('a PR title', () => {
+  it('gives its type, internal or not', () => {
+    expect(typeOf('fix(render): cloud shadows')).toBe('fix');
+    expect(typeOf('feat!: a breaking change')).toBe('feat');
+    expect(typeOf('Fix the clouds')).toBeNull();
+    expect(isInternal('ci: cache the build')).toBe(true);
+    expect(isInternal('docs(readme): typo')).toBe(true);
+    expect(isInternal('perf(render): faster water')).toBe(false);
+    // The tooling area is the developers', whatever the type.
+    expect(isInternal('feat(tooling): a new check')).toBe(true);
+    expect(isInternal('fix(ui, tooling): a script')).toBe(true);
+    // GitHub's own revert button names it so.
+    expect(isInternal('Revert "feat(ui): a dark theme"')).toBe(true);
+    expect(areasOf('feat(ui, chat): emoji')).toEqual(['ui', 'chat']);
+    // No type: a user may notice it.
+    expect(isInternal('Update the clouds')).toBe(false);
+  });
+
+  it("suggests an entry's kind: the first section, in the release notes' order, one of its PRs is in", () => {
+    expect(suggestedKind(['fix(ui): a', 'feat(ui): b'])).toBe('new');
+    expect(suggestedKind(['perf(render): a', 'fix(net): b'])).toBe('fixed');
+    expect(suggestedKind(['perf(render): a'])).toBe('performance');
+    expect(suggestedKind(['feat(ui)!: a', 'feat(ui): b'])).toBe('breaking');
+    expect(suggestedKind(['Update the clouds'])).toBe('other');
+    expect(suggestedKind([])).toBe('other');
+  });
+});
+
+describe('text without HTML', () => {
+  it('removes tags until none is left, then any angle bracket', () => {
+    expect(withoutHtml('a <b>bold</b> word')).toBe('a bold word');
+    expect(withoutHtml('<<b>script>x<</b>/script>')).toBe('x');
+    expect(withoutHtml('1 < 2 and 3 > 2')).toBe('1  2 and 3  2');
+  });
+});
+
+describe('the changelog', () => {
+  it("lists the entries by the release notes' sections, a blurb on one line, its authors credited", () => {
+    const m = model([
+      entry(1, [1, 2], { title: 'A dark theme', blurb: 'Easier on the eyes\nat night.' }),
+      entry(2, [3], { kind: 'fixed', title: 'Cloud shadows' }),
+    ]);
+    expect(showcaseMarkdown(m.releases[0])).toBe(
+      [
+        '## Aurora Viewer v1.1',
+        '',
+        '### ✨ New features',
+        '',
+        '- **A dark theme**: Easier on the eyes at night. by @dana',
+        '',
+        '### 🐛 Fixes',
+        '',
+        '- **Cloud shadows** by @dana',
+        '',
+      ].join('\n'),
+    );
+  });
+
+  it('leaves out a held entry of the next release, and says when nothing is written', () => {
+    const m = model([entry(1, [5], { held: true, kind: 'fixed' })], [[7, 'hidden']]);
+    expect(showcaseMarkdown(m.next)).toBe('## Coming in the next release\n\nNothing written yet.\n');
+    // An auto entry is in it, as the readers see it.
+    expect(showcaseMarkdown(model([]).next)).toContain('- **A crash on teleport**: Teleporting home no longer crashes');
+  });
+
+  it('credits every author of the PRs folded into an entry, once each', () => {
+    const releases = buildReleases(
+      RELEASES,
+      [
+        { ...MERGED[4], author: 'ana' },
+        { ...MERGED[6], author: 'bo' },
+        { ...MERGED[5], author: 'ana' },
+        { ...MERGED[0], number: 8, mergedAt: '2026-11-28T00:00:00.000Z', author: null },
+      ],
+      5,
+    );
+    const m = buildShowcase({
+      releases,
+      entries: [entry(1, [5, 6, 7, 8], { kind: 'fixed', title: 'Teleports' })],
+      marks: new Map(),
+      bodies: new Map(),
+      canEdit: true,
+    });
+    expect(showcaseMarkdown(m.next)).toContain('- **Teleports** by @bo, @ana\n');
+  });
+});
+
+describe('an entry from a request', () => {
+  it('is checked and trimmed', () => {
+    expect(entryDraftOf({ kind: 'new', title: ' Dark theme ', blurb: ' At night. ', prs: [2, 1, 2] })).toEqual({
+      kind: 'new',
+      title: 'Dark theme',
+      blurb: 'At night.',
+      held: false,
+      prs: [2, 1],
+      replaces: [],
+    });
+    expect(entryDraftOf({ kind: 'new', title: 'x', prs: [1, 2], replaces: [4, 4] })).toMatchObject({ replaces: [4] });
+    expect(entryDraftOf({ kind: 'new', title: 'x', prs: [1], replaces: ['a'] })).toMatch(/entry ids/);
+    expect(entryDraftOf({ kind: 'better', title: 'x', prs: [1] })).toMatch(/kind/);
+    expect(entryDraftOf({ kind: 'new', title: ' ', prs: [1] })).toMatch(/title/);
+    // One line, whatever was sent: it breaks no Markdown it is copied into.
+    expect(entryDraftOf({ kind: 'new', title: 'A\n## B', prs: [1] })).toMatchObject({ title: 'A ## B' });
+    expect(entryDraftOf({ kind: 'new', title: 'x'.repeat(121), prs: [1] })).toMatch(/longer/);
+    expect(entryDraftOf({ kind: 'new', title: 'x', prs: [] })).toMatch(/at least one/);
+    expect(entryDraftOf({ kind: 'new', title: 'x', prs: [1.5] })).toMatch(/PR numbers/);
+    expect(entryDraftOf({ kind: 'new', title: 'x', prs: [1], held: 'yes' })).toMatch(/held/);
+    expect(entryDraftOf(null)).toMatch(/kind/);
+  });
+});
+
+describe('who writes it', () => {
+  it('is a planner or a community manager', () => {
+    expect(canEditShowcase(['planner'])).toBe(true);
+    expect(canEditShowcase(['community'])).toBe(true);
+    expect(canEditShowcase(['dev', 'maintainer', 'qa', 'contributor'])).toBe(false);
+    expect(canEditShowcase(undefined)).toBe(false);
+  });
+});

@@ -305,8 +305,8 @@ fn is_script_hook(command: &str) -> bool {
     command.contains("hub-reporter.ps1")
 }
 
-/// Every hook command in Claude Code's settings.
-fn commands(file: &Path) -> Vec<String> {
+/// Each event of Claude Code's settings with its hook commands.
+fn commands_by_event(file: &Path) -> Vec<(String, Vec<String>)> {
     let Ok(raw) = fs::read_to_string(file) else {
         return Vec::new();
     };
@@ -317,13 +317,62 @@ fn commands(file: &Path) -> Vec<String> {
         return Vec::new();
     };
     hooks
-        .values()
-        .filter_map(Value::as_array)
-        .flatten()
-        .filter_map(|g| g.get("hooks").and_then(Value::as_array))
-        .flatten()
-        .filter_map(|h| h.get("command").and_then(Value::as_str).map(String::from))
+        .iter()
+        .map(|(event, groups)| {
+            let list = groups
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|g| g.get("hooks").and_then(Value::as_array))
+                .flatten()
+                .filter_map(|h| h.get("command").and_then(Value::as_str).map(String::from))
+                .collect();
+            (event.clone(), list)
+        })
         .collect()
+}
+
+/// Every hook command in Claude Code's settings.
+fn commands(file: &Path) -> Vec<String> {
+    commands_by_event(file)
+        .into_iter()
+        .flat_map(|(_, list)| list)
+        .collect()
+}
+
+/// What the Hub is told of the hook: `on` on every event the app sets,
+/// `partial` on some (set by an older version, or edited by hand), `off`
+/// (none, or every hook turned off by `disableAllHooks`). None when the
+/// settings can't be read: the Hub then tells nothing rather than "off".
+pub fn state(file: &Path) -> Option<&'static str> {
+    match fs::read_to_string(file) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some("off"),
+        Err(_) => return None,
+        Ok(raw) => {
+            let raw = raw.trim_start_matches('\u{feff}');
+            if !raw.trim().is_empty() {
+                let v = serde_json::from_str::<Value>(raw).ok()?;
+                if v.get("disableAllHooks").and_then(Value::as_bool) == Some(true) {
+                    return Some("off");
+                }
+            }
+        }
+    }
+    let by_event = commands_by_event(file);
+    let wanted: Vec<&str> = EVENTS.iter().copied().chain([PR_EVENT]).collect();
+    let set = wanted
+        .iter()
+        .filter(|e| {
+            by_event
+                .iter()
+                .any(|(event, list)| event == *e && list.iter().any(|c| is_app_hook(c)))
+        })
+        .count();
+    Some(match set {
+        0 => "off",
+        n if n == wanted.len() => "on",
+        _ => "partial",
+    })
 }
 
 /// The app's hook command in the settings, if there is one.
@@ -696,6 +745,33 @@ mod tests {
             "notify-send done"
         );
         assert!(installed_command(&file).is_none());
+    }
+
+    #[test]
+    fn tells_the_hub_whether_the_hook_is_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("settings.json");
+        assert_eq!(state(&file), Some("off"));
+        let cmd = command_for(Path::new("/opt/aurora-hub/aurora-hub"));
+        set(&file, Some(&cmd)).unwrap();
+        assert_eq!(state(&file), Some("on"));
+        // Every hook turned off in Claude's settings: off, whatever is listed.
+        let on: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        let mut off = on.clone();
+        off["disableAllHooks"] = Value::Bool(true);
+        fs::write(&file, off.to_string()).unwrap();
+        assert_eq!(state(&file), Some("off"));
+        // Settings that don't parse: unknown, not "off".
+        fs::write(&file, "{ not json").unwrap();
+        assert_eq!(state(&file), None);
+        fs::write(&file, on.to_string()).unwrap();
+        // An older version's hook: no PostToolUse entry.
+        let mut v: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        v["hooks"].as_object_mut().unwrap().remove(PR_EVENT);
+        fs::write(&file, v.to_string()).unwrap();
+        assert_eq!(state(&file), Some("partial"));
+        set(&file, None).unwrap();
+        assert_eq!(state(&file), Some("off"));
     }
 
     #[test]

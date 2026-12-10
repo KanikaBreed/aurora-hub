@@ -148,6 +148,7 @@ role homes (8 to 11) need the engine and the shell; PR 13 can follow PR 3.
     - ⬜ Next: Regenerate with a hint, and the editors' own entries as examples of their voice.
     - ⬜ Next: a release pass: suggested folds, an order by what users notice, a headline and highlights for Copy as Markdown.
     - ⬜ Next: a backfill through the Batch API, and the drafts' usage and cost in Settings.
+  - ✅ Titles only ([PR #152](https://github.com/Marakiinfinity/aurora-hub/pull/152), 2026-12-09; task `showcase-titles-only`, the owner’s ask): With blurbs or Titles only on top of the Showcase, each reader's choice kept in their browser; titles only, the entries show no blurb, as the Viewer's release notes on GitHub read, and Copy as Markdown copies a line per title with its authors.
   - ⬜ Later: a Me zone for a community manager alone, the open PRs ("in the works"), a `## Release note` section in the PR template, the Feature ideas linked.
 
 ## Team page

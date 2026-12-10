@@ -7,7 +7,9 @@
 // Everyone else reads the entries. Each release copies as a Markdown
 // changelog, its authors credited. An auto entry the Hub drafted shorter
 // words for (src/showcase/drafter.ts) shows them to the editors, marked
-// Drafted, to accept or edit; the readers see them once accepted.
+// Drafted, to accept or edit; the readers see them once accepted. Titles
+// only, a reader's choice kept in this browser, leaves the blurbs out, on
+// the page and in the copy, as the Viewer's release notes on GitHub read.
 
 import {
   IconBrandGithubFilled,
@@ -73,6 +75,29 @@ interface Draft {
 
 type Run = (call: () => Promise<unknown>) => Promise<boolean>;
 
+const TITLES_ONLY_KEY = 'hub-showcase-titles-only';
+
+/** Whether this browser reads the Showcase titles only: kept across visits. */
+function useTitlesOnly(): [boolean, (on: boolean) => void] {
+  const [on, setOn] = useState(() => {
+    try {
+      return localStorage.getItem(TITLES_ONLY_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const keep = (next: boolean) => {
+    setOn(next);
+    try {
+      if (next) localStorage.setItem(TITLES_ONLY_KEY, '1');
+      else localStorage.removeItem(TITLES_ONLY_KEY);
+    } catch {
+      // storage blocked: kept until the page closes
+    }
+  };
+  return [on, keep];
+}
+
 export function ShowcasePage() {
   useEffect(() => {
     setPageTitle('Showcase');
@@ -88,6 +113,7 @@ export function ShowcasePage() {
     placeholderData: keepPreviousData,
   });
   const [failed, setFailed] = useState<string | null>(null);
+  const [titlesOnly, setTitlesOnly] = useTitlesOnly();
   const change = useMutation({
     mutationFn: (call: () => Promise<unknown>) => call(),
     onSuccess: () => setFailed(null),
@@ -114,6 +140,14 @@ export function ShowcasePage() {
           ? ' Each merged PR starts as an auto entry, from its title and its “What it is for”: edit it, or tick several and fold them into one. Internal ones (CI, tests, docs, tooling…) are left out until you show them.'
           : ''}
       </p>
+      <fieldset className="segmented small showcase-view" aria-label="What each entry shows">
+        {([false, true] as const).map((v) => (
+          <label key={String(v)} className={titlesOnly === v ? 'active' : ''}>
+            <input type="radio" name="showcase-view" checked={titlesOnly === v} onChange={() => setTitlesOnly(v)} />
+            {v ? 'Titles only' : 'With blurbs'}
+          </label>
+        ))}
+      </fieldset>
       {failed ? (
         <p className="empty tone-danger" role="alert">
           {failed}
@@ -124,6 +158,7 @@ export function ShowcasePage() {
         canEdit={data.canEdit}
         run={run}
         busy={change.isPending}
+        titlesOnly={titlesOnly}
         heading={<h2>Coming in the next release</h2>}
         when={
           latest ? (
@@ -141,6 +176,7 @@ export function ShowcasePage() {
           canEdit={data.canEdit}
           run={run}
           busy={change.isPending}
+          titlesOnly={titlesOnly}
           when={
             <time className="muted release-when" dateTime={g.publishedAt ?? undefined}>
               released {new Date(g.publishedAt as string).toLocaleDateString()}
@@ -212,6 +248,7 @@ function Group({
   canEdit,
   run,
   busy,
+  titlesOnly,
   heading,
   when,
   startOpen = false,
@@ -220,6 +257,7 @@ function Group({
   canEdit: boolean;
   run: Run;
   busy: boolean;
+  titlesOnly: boolean;
   heading?: React.ReactNode;
   when: React.ReactNode;
   startOpen?: boolean;
@@ -276,7 +314,7 @@ function Group({
           {canEdit && auto ? `, ${auto} auto` : ''}
           {canEdit && drafted ? `, ${drafted} drafted` : ''}
         </span>
-        <CopyMarkdown g={g} />
+        <CopyMarkdown g={g} titlesOnly={titlesOnly} />
         {g.url ? (
           <a className="icon-button" href={g.url} target="_blank" rel="noreferrer" title={`${g.tag} on GitHub`}>
             <IconBrandGithubFilled size={16} />
@@ -306,6 +344,7 @@ function Group({
           <Entries
             entries={g.entries}
             canEdit={canEdit}
+            titlesOnly={titlesOnly}
             picked={picked}
             onPick={(k, on) => setPicked((p) => (on ? [...p, k] : p.filter((x) => x !== k)))}
             editing={draft?.at ?? null}
@@ -346,17 +385,21 @@ function Group({
   );
 }
 
-function CopyMarkdown({ g }: { g: ShowcaseGroup }) {
+function CopyMarkdown({ g, titlesOnly }: { g: ShowcaseGroup; titlesOnly: boolean }) {
   const [copied, setCopied] = useState(false);
   if (!g.entries.length) return null;
   return (
     <button
       type="button"
       className="button showcase-copy"
-      title="Copy its entries as a Markdown changelog, ready to post"
+      title={
+        titlesOnly
+          ? 'Copy its entries’ titles as a Markdown changelog, ready to post'
+          : 'Copy its entries as a Markdown changelog, ready to post'
+      }
       aria-label={copied ? 'Copied' : 'Copy as Markdown'}
       onClick={async () => {
-        await navigator.clipboard.writeText(showcaseMarkdown(g));
+        await navigator.clipboard.writeText(showcaseMarkdown(g, { titlesOnly }));
         setCopied(true);
         setTimeout(() => setCopied(false), 2000);
       }}
@@ -369,6 +412,7 @@ function CopyMarkdown({ g }: { g: ShowcaseGroup }) {
 function Entries({
   entries,
   canEdit,
+  titlesOnly,
   picked,
   onPick,
   editing,
@@ -381,6 +425,7 @@ function Entries({
 }: {
   entries: ShowcaseEntry[];
   canEdit: boolean;
+  titlesOnly: boolean;
   picked: string[];
   onPick: (key: string, on: boolean) => void;
   editing: string | null;
@@ -474,7 +519,7 @@ function Entries({
                         </span>
                       ) : null}
                     </div>
-                    {blurb ? <p className="showcase-blurb">{blurb}</p> : null}
+                    {blurb && !titlesOnly ? <p className="showcase-blurb">{blurb}</p> : null}
                     {e.draft ? (
                       <p className="showcase-draft-of muted">Readers see “{e.title}” until you accept it.</p>
                     ) : null}

@@ -163,7 +163,8 @@ sessions go at once, and idle ones after 12 hours.
 
 Sent per session: a short hash of its id, the state, two times, what a
 waiting session waits for (`permission`, `question` or `reply`), the PR
-below and, from the desktop app, its [Hub calls](#hub-calls).
+below and, from the desktop app, its [Hub calls](#hub-calls) and its
+agent's [status](#status).
 Never a prompt, a question, the transcript or the session id itself (the
 reporter only reads the transcript's time).
 
@@ -175,7 +176,8 @@ which PC and how many; the PR's and the issue's side panels say it on a
 **Claude now** line, and the MCP server's `issue` and `pull_request` answers
 on a "Claude on it now" line, so another agent can see the work is taken.
 Whoever may see the PR or the issue sees it (the owner's choice), as **being
-reviewed by**.
+reviewed by**, with the newest [status](#status) its working or waiting
+sessions' agents set: _ann on desk: 1 working, “measuring the HUD at 4K”_.
 
 A task is on its PR (the open PR from its branch by the same person) and the
 issues that PR closes or refers to. Before any PR, it is on the open issue
@@ -259,6 +261,45 @@ A server added under another name isn't seen. A hook an older version set
 lacks the entry: it reads as partly set, and the app sets it again when it
 starts (an entry taken out by hand comes back too; turn the hook off in the
 app to keep it out).
+
+## Status
+
+An agent says what its session is doing with the Hub's MCP tool
+`set_status`: one line, 80 characters at most (_writing the HUD scaling
+tests_, _waiting for CI on PR #43_); an empty text clears it. The Hub can't
+tell which of a person's sessions called it, so the tool only cleans the
+text and answers; the desktop app's hook, on the `mcp__aurora-hub__*` entry
+of [Hub calls](#hub-calls), keeps it as that session's status in a file of
+its own (`sessions/<id>.status`, written whole, its time to the
+millisecond: a call that lands after a newer one changes nothing), apart
+from its state and its calls, and the report sends it. Without the desktop
+app, nothing shows. Claude Code asks before a tool's first call: allowing
+`mcp__aurora-hub__set_status` for good keeps it from stopping the work.
+
+The text is cleaned the same way three times (the tool, the app, the Hub):
+control characters as spaces; bidirectional marks and controls, zero-width
+spaces, the soft hyphen and tag characters out (the joiners emoji need
+stay); spaces collapsed; cut at 80. It goes with its session.
+
+Where it shows:
+
+- **My machines**: on its task's line, a working or waiting session's
+  first, else the newest (_“writing the gaze tests”_); on a main checkout
+  session's line.
+- **Work in progress**: on each session.
+- Beside the [live agents](#live-agents) marker: a PR's tag title, a PR's
+  and an issue's **Claude now** line. Only a working or waiting session's:
+  an idle one's is about work that stopped.
+
+Seen where the marker is (the owner's choice): whoever sees one of the
+task's cards, its PR or an issue it is on. With a narrower access, the Work
+in progress model keeps a session's status only on a task one of whose
+cards the reader sees, and never a main checkout session's.
+
+Never in what the Hub tells agents: the MCP tools take it out of their
+answers, text and structured content, and the [briefing](#briefing) never
+reads it, as it is another agent's free text. The JSON API keeps it, for
+the web app.
 
 ## Reviews
 

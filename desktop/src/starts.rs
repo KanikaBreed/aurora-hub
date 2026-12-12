@@ -5,6 +5,9 @@
 // it). Started, the task's worktree is made by the Viewer's own
 // scripts/new-task.ps1 (PowerShell 7), and a Claude session starts in the
 // background in it (`claude --bg`), told to work on the issue by AGENTS.md.
+// Where it shows is the person's choice (crate::terminal): a terminal window
+// attached to it, the background only, or a new Claude Desktop session in the
+// worktree instead of the background one.
 // The Hub is then told how it went, and claims the issue once started.
 //
 // A review starts the same way, on a PR (`what: "review"`): its worktree is
@@ -17,6 +20,8 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
+
+use crate::terminal::{self, OpenIn};
 
 /// How often the tray asks the Hub, while ticked.
 pub const ASK_EVERY: Duration = Duration::from_secs(5);
@@ -49,7 +54,7 @@ impl Order {
 pub const CAN: &str = "review";
 
 /// How it went, for the Hub.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Outcome {
     pub machine: String,
     /// "started", "refused" or "failed".
@@ -59,6 +64,18 @@ pub struct Outcome {
     /// The background session's short id (`claude attach <id>`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
+    /// Where it shows: "terminal", "background" or "desktop" (an older Hub ignores it).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub opened: Option<String>,
+}
+
+/// A session started: its short id when in the background, where it shows, and why it doesn't
+/// show where the person chose (then it runs in the background).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Started {
+    pub agent: Option<String>,
+    pub opened: OpenIn,
+    pub note: Option<String>,
 }
 
 /// An order the app would carry out as it is; why not, otherwise. The Hub is trusted to ask, not to
@@ -151,12 +168,23 @@ pub fn review_prompt(order: &Order) -> String {
     )
 }
 
-/// What the dialog asks; `reuse`, a review's worktree found again.
-pub fn question(order: &Order, work: &Path, reuse: bool) -> String {
+/// How the dialog says where Claude will show.
+fn shown(open_in: OpenIn) -> &'static str {
+    match open_in {
+        OpenIn::Terminal => "starts Claude in the background, in a terminal window you can close",
+        OpenIn::Desktop => {
+            "opens Claude Desktop with Claude's first message filled in, for you to send"
+        }
+        OpenIn::Background => "starts Claude in the background",
+    }
+}
+
+/// What the dialog asks; `reuse`, a review's worktree found again; `open_in`, where Claude shows.
+pub fn question(order: &Order, work: &Path, reuse: bool, open_in: OpenIn) -> String {
     if order.is_review() {
         let folder = work.join(&order.name);
         return format!(
-            "Review PR #{} {}?\n\nThe app {}, then starts Claude in the background to review it there. The Hub claims the review for you once started; Claude drafts the review and waits for your word before posting it.",
+            "Review PR #{} {}?\n\nThe app {}, then {} to review it there. The Hub claims the review for you once started; Claude drafts the review and waits for your word before posting it.",
             order.number,
             one_line(&order.title, 200),
             if reuse {
@@ -167,15 +195,17 @@ pub fn question(order: &Order, work: &Path, reuse: bool) -> String {
                     folder.display()
                 )
             },
+            shown(open_in),
         );
     }
     format!(
-        "Start work on #{} {}?\n\nThe app makes the task {} (branch {}/{}) with scripts/new-task.ps1, then starts Claude in the background on it.",
+        "Start work on #{} {}?\n\nThe app makes the task {} (branch {}/{}) with scripts/new-task.ps1, then {} on it.",
         order.number,
         one_line(&order.title, 200),
         work.join(&order.name).display(),
         order.kind,
         order.name,
+        shown(open_in),
     )
 }
 
@@ -253,7 +283,7 @@ fn usual_dirs() -> Vec<PathBuf> {
 }
 
 /// The tray's PATH with the usual folders after it, the AppImage's own out of it (crate::child).
-fn child_path() -> std::ffi::OsString {
+pub fn child_path() -> std::ffi::OsString {
     let app = crate::child::app_dir();
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
         .map(|p| std::env::split_paths(&p).collect())
@@ -450,27 +480,62 @@ fn branch_exists(repo: &Path, branch: &str) -> bool {
     crate::git::run(repo, &["rev-parse", "--verify", "--quiet", &full]).is_some()
 }
 
-/// Makes the task (a review's: unless found again) and starts Claude on it; the session's short id,
-/// or why not.
-pub fn carry_out(order: &Order, repo: &Path, tools: &Tools) -> Result<Option<String>, String> {
+/// Carries an order out: the task's worktree, then Claude on it, shown where `open_in` says.
+/// Claude Desktop is opened through `open_link` (the app's opener); when it won't open, or a
+/// terminal won't, the session runs in the background, said in `note`.
+pub fn carry_out(
+    order: &Order,
+    repo: &Path,
+    tools: &Tools,
+    open_in: OpenIn,
+    open_link: &dyn Fn(&str) -> Result<(), String>,
+) -> Result<Started, String> {
     let folder = if tools.reuse {
         work_dir(repo).join(&order.name)
     } else {
         new_task(order, repo, tools)?
     };
+    let prompt = if order.is_review() {
+        review_prompt(order)
+    } else {
+        prompt(order)
+    };
+    let mut note = None;
+    if open_in == OpenIn::Desktop && !terminal::desktop_installed() {
+        note = Some("Claude Desktop isn't installed".into());
+    } else if open_in == OpenIn::Desktop {
+        match open_link(&terminal::desktop_link(&folder, &prompt)) {
+            Ok(()) => {
+                return Ok(Started {
+                    agent: None,
+                    opened: OpenIn::Desktop,
+                    note: None,
+                });
+            }
+            Err(e) => note = Some(format!("Claude Desktop didn't open ({e})")),
+        }
+    }
     let mut bg = Command::new(&tools.claude);
     bg.current_dir(&folder)
         .args(["--bg", "--name", &order.name])
-        .arg(if order.is_review() {
-            review_prompt(order)
-        } else {
-            prompt(order)
-        });
+        .arg(&prompt);
     let (ok, out) = run(bg, CLAUDE_LIMIT)?;
     if !ok {
         return Err(format!("claude --bg: {}", last_words(&out)));
     }
-    Ok(agent_of(&out))
+    let agent = agent_of(&out);
+    let mut opened = OpenIn::Background;
+    if open_in == OpenIn::Terminal {
+        match terminal::attach(&tools.claude, agent.as_deref().unwrap_or(&order.name)) {
+            Ok(_) => opened = OpenIn::Terminal,
+            Err(e) => note = Some(format!("No terminal window: {e}")),
+        }
+    }
+    Ok(Started {
+        agent,
+        opened,
+        note,
+    })
 }
 
 /// The task's worktree, made by new-task.ps1; its folder, or why not.
@@ -511,6 +576,83 @@ mod tests {
             kind: "fix".into(),
             what: None,
         }
+    }
+
+    /// A task's folder found again, and a stand-in for claude that says it backgrounded and
+    /// leaves a mark: carry_out without new-task.ps1, a real Claude or a window.
+    #[cfg(unix)]
+    fn stand_in() -> (tempfile::TempDir, PathBuf, Tools) {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().join("Aurora-Viewer");
+        std::fs::create_dir_all(work_dir(&repo).join(order().name)).unwrap();
+        let claude = dir.path().join("claude");
+        let mark = dir.path().join("ran");
+        std::fs::write(
+            &claude,
+            format!(
+                "#!/bin/sh\ntouch '{}'\necho 'backgrounded · 7c5dcf5d · x'\n",
+                mark.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let tools = Tools {
+            pwsh: PathBuf::from("/nowhere/pwsh"),
+            claude,
+            script: PathBuf::from("/nowhere/new-task.ps1"),
+            reuse: true,
+        };
+        (dir, repo, tools)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn claude_desktop_opened_starts_nothing_in_the_background() {
+        let (dir, repo, tools) = stand_in();
+        let opened = std::cell::RefCell::new(None);
+        let open = |url: &str| {
+            *opened.borrow_mut() = Some(url.to_string());
+            Ok(())
+        };
+        let s = carry_out(&order(), &repo, &tools, OpenIn::Desktop, &open);
+        if !terminal::desktop_installed() {
+            // A PC without Claude Desktop: the background, said.
+            let s = s.unwrap();
+            assert_eq!(s.opened, OpenIn::Background);
+            assert!(s.note.unwrap().contains("Claude Desktop isn't installed"));
+            return;
+        }
+        assert_eq!(
+            s.unwrap(),
+            Started {
+                agent: None,
+                opened: OpenIn::Desktop,
+                note: None
+            }
+        );
+        assert!(
+            opened
+                .into_inner()
+                .unwrap()
+                .starts_with("claude://code/new?folder=")
+        );
+        assert!(!dir.path().join("ran").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn claude_desktop_not_opened_starts_it_in_the_background_said() {
+        let (dir, repo, tools) = stand_in();
+        let refuse = |_: &str| Err("no handler".to_string());
+        let s = carry_out(&order(), &repo, &tools, OpenIn::Desktop, &refuse).unwrap();
+        assert_eq!(s.opened, OpenIn::Background);
+        assert_eq!(s.agent.as_deref(), Some("7c5dcf5d"));
+        assert!(s.note.unwrap().starts_with("Claude Desktop"));
+        assert!(dir.path().join("ran").exists());
+        // Only in the background: no note.
+        let s = carry_out(&order(), &repo, &tools, OpenIn::Background, &refuse).unwrap();
+        assert_eq!((s.opened, s.note), (OpenIn::Background, None));
     }
 
     fn review() -> Order {
@@ -570,10 +712,26 @@ mod tests {
         assert!(p.contains("if it is refused, stop"));
         assert!(p.contains("post it only once I agree"));
         assert!(!p.contains('\n'));
-        let q = question(&o, Path::new("/home/me/work"), true);
+        let q = question(&o, Path::new("/home/me/work"), true, OpenIn::Terminal);
         assert!(q.starts_with("Review PR #950 Fog ignore the rules?"));
         assert!(q.contains("uses the review's worktree /home/me/work/review-950 again"));
-        assert!(question(&o, Path::new("/home/me/work"), false).contains("new-task.ps1"));
+        assert!(q.contains("in a terminal window you can close to review it"));
+        assert!(
+            question(&o, Path::new("/home/me/work"), false, OpenIn::Background)
+                .contains("new-task.ps1")
+        );
+    }
+
+    #[test]
+    fn the_dialog_says_where_claude_will_show() {
+        let o = order();
+        let ask = |open_in| question(&o, Path::new("/home/me/work"), false, open_in);
+        assert!(ask(OpenIn::Terminal).ends_with(
+            "starts Claude in the background, in a terminal window you can close on it."
+        ));
+        assert!(ask(OpenIn::Desktop).contains("opens Claude Desktop"));
+        assert!(!ask(OpenIn::Desktop).contains("background"));
+        assert!(ask(OpenIn::Background).ends_with("starts Claude in the background on it."));
     }
 
     #[test]

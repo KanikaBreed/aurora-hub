@@ -21,7 +21,9 @@ use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
 use crate::config::{self, Config, Paths};
-use crate::{asks, briefing, git, hook, hub, legacy, report, sessions, starts, token};
+use crate::{
+    asks, briefing, git, hook, hub, legacy, pending, report, sessions, starts, terminal, token,
+};
 
 const REPORT_EVERY: Duration = Duration::from_secs(60);
 const WATCH_EVERY: Duration = Duration::from_secs(5);
@@ -61,6 +63,8 @@ struct Shared {
     token: Mutex<Option<String>>,
     wake: Mutex<Sender<()>>,
     tray: Mutex<Option<TrayIcon>>,
+    /// Claude Desktop starts waiting for their prompt, as kept on disk (crate::pending).
+    pending: Mutex<Vec<pending::Pending>>,
 }
 
 type State = Arc<Shared>;
@@ -78,6 +82,7 @@ pub fn run(paths: Paths) {
         token: Mutex::new(token),
         wake: Mutex::new(wake_tx),
         tray: Mutex::new(None),
+        pending: Mutex::new(pending::load(&pending::file(&paths_for_told))),
     });
 
     let app = tauri::Builder::default()
@@ -120,6 +125,7 @@ pub fn run(paths: Paths) {
             spawn_watcher(handle.clone(), shared.clone());
             spawn_asker(shared.clone());
             spawn_starter(handle.clone(), shared.clone());
+            spawn_prompt_waiter(handle.clone(), shared.clone());
             let config = config::load(&shared.paths);
             if !config.is_the_apps() || shared.token.lock().unwrap().is_none() {
                 open_settings(&handle);
@@ -703,70 +709,270 @@ fn spawn_starter(app: AppHandle, shared: State) {
                 }
             };
             // A few at a time: a Hub gone wrong can't bury the person in dialogs.
+            // One waiting for its prompt (the app started again before the Hub heard it opened)
+            // is never asked again.
+            let waiting: HashSet<String> = shared
+                .pending
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|p| p.order.id.clone())
+                .collect();
             let fresh: Vec<_> = orders
                 .into_iter()
-                .filter(|o| !put.contains_key(&o.id))
+                .filter(|o| !put.contains_key(&o.id) && !waiting.contains(&o.id))
                 .take(3)
                 .collect();
             for order in fresh {
                 put.insert(order.id.clone(), std::time::Instant::now());
-                let Some(outcome) = start_one(&app, &config, &client, &order) else {
+                let Some((outcome, note, known)) = start_one(&app, &config, &client, &order) else {
                     continue;
                 };
-                if client.settle(&order.id, &outcome).is_err() {
-                    unsent.push((order.id.clone(), outcome.clone(), std::time::Instant::now()));
+                // Opened, its prompt not sent: the Hub hears it opened, then (and claims) that it
+                // started once the hook sees it (spawn_prompt_waiter); without the hook, at once.
+                let hook = hook::installed_command(&hook::claude_settings_file()).is_some();
+                if outcome.opened.as_deref() == Some("desktop") && hook {
+                    let mut p = pending::Pending {
+                        order: order.clone(),
+                        outcome,
+                        since: crate::text::iso(Utc::now()),
+                        known,
+                        told: false,
+                    };
+                    match tell_opened(&client, &p) {
+                        OpenedReply::Yes => p.told = true,
+                        // A Hub before the opened state: started at once, as it was.
+                        OpenedReply::OlderHub => {
+                            settle_and_tell(&app, &client, &mut unsent, &p.order, &p.outcome, None);
+                            continue;
+                        }
+                        OpenedReply::Gone => {
+                            request_gone(&app, &p.order);
+                            continue;
+                        }
+                        OpenedReply::NotYet => {}
+                    }
+                    let mut list = shared.pending.lock().unwrap();
+                    list.push(p);
+                    pending::save(&pending::file(&shared.paths), &list);
+                    drop(list);
+                    let _ = app
+                        .notification()
+                        .builder()
+                        .title(format!("Claude Desktop opened for #{}", order.number))
+                        .body("Send its prompt to start: the Hub claims it once you do.")
+                        .show();
+                    continue;
                 }
-                let (title, body) = match outcome.state.as_str() {
-                    "started" if order.is_review() => (
-                        format!("Claude reviews #{}", order.number),
-                        format!(
-                            "In {}: claude attach {} opens it. It waits for your word before posting.",
-                            order.name,
-                            outcome.agent.as_deref().unwrap_or(&order.name)
-                        ),
-                    ),
-                    "started" => (
-                        format!("Claude started on #{}", order.number),
-                        format!(
-                            "In the task {}: claude attach {} opens it.",
-                            order.name,
-                            outcome.agent.as_deref().unwrap_or(&order.name)
-                        ),
-                    ),
-                    "failed" => (
-                        format!("Couldn't start #{}", order.number),
-                        outcome.error.clone().unwrap_or_default(),
-                    ),
-                    _ => continue,
-                };
-                let _ = app.notification().builder().title(title).body(body).show();
+                settle_and_tell(
+                    &app,
+                    &client,
+                    &mut unsent,
+                    &order,
+                    &outcome,
+                    note.as_deref(),
+                );
             }
         }
     });
 }
 
-/// One request: what it takes checked, put to the person here, then carried out. None when it
-/// went meanwhile (an hour passed while the dialog waited, the Hub restarted): nothing was done.
+/// What the Hub said to "opened".
+enum OpenedReply {
+    Yes,
+    /// It doesn't know the state (400): it gets "started" at once instead.
+    OlderHub,
+    /// The request ended there (404).
+    Gone,
+    /// Out of reach: told again later.
+    NotYet,
+}
+
+fn tell_opened(client: &hub::Client, p: &pending::Pending) -> OpenedReply {
+    let mut opened = p.outcome.clone();
+    opened.state = "opened".into();
+    match client.settle(&p.order.id, &opened) {
+        Ok(()) => OpenedReply::Yes,
+        Err(hub::Error::Status(400, _)) => OpenedReply::OlderHub,
+        Err(hub::Error::Status(404, _)) => OpenedReply::Gone,
+        Err(_) => OpenedReply::NotYet,
+    }
+}
+
+/// Sends an outcome and tells its person: what the Hub took, or that the request ended there
+/// (nothing claimed); out of reach, it is sent again later (`unsent`) and told as sent.
+fn settle_and_tell(
+    app: &AppHandle,
+    client: &hub::Client,
+    unsent: &mut Vec<(String, starts::Outcome, std::time::Instant)>,
+    order: &starts::Order,
+    outcome: &starts::Outcome,
+    note: Option<&str>,
+) {
+    match client.settle(&order.id, outcome) {
+        Err(hub::Error::Status(404, _)) if outcome.state == "started" => {
+            request_gone(app, order);
+            return;
+        }
+        Err(hub::Error::Status(..)) => {}
+        Err(_) => unsent.push((order.id.clone(), outcome.clone(), std::time::Instant::now())),
+        Ok(()) => {}
+    }
+    tell(app, order, outcome, note);
+}
+
+/// The request ended on the Hub before it heard Claude started: nothing claimed there.
+fn request_gone(app: &AppHandle, order: &starts::Order) {
+    let what = if order.is_review() {
+        "Claim the review"
+    } else {
+        "Claim it"
+    };
+    let _ = app
+        .notification()
+        .builder()
+        .title(format!("#{}: the Hub's request ended", order.number))
+        .body(format!(
+            "In {}: the request ended on the Hub before it heard how it went, so nothing was claimed. {what} from the Hub.",
+            order.name
+        ))
+        .show();
+}
+
+/// Claude Desktop starts waiting for their prompt (crate::pending): the Hub told each opened
+/// (again, if it was out of reach), then started once the hook sees a new session in the task's
+/// folder, or failed once its time is up. Apart from the starter, whose dialogs wait for an answer.
+fn spawn_prompt_waiter(app: AppHandle, shared: State) {
+    std::thread::spawn(move || {
+        let mut unsent: Vec<(String, starts::Outcome, std::time::Instant)> = Vec::new();
+        loop {
+            std::thread::sleep(Duration::from_secs(3));
+            if shared.pending.lock().unwrap().is_empty() && unsent.is_empty() {
+                continue;
+            }
+            let config = config::load(&shared.paths);
+            let tok = shared.token.lock().unwrap().clone();
+            let (true, Some(tok)) = (config.is_the_apps(), tok) else {
+                continue;
+            };
+            let Ok(client) = hub::Client::new(&config.hub, &tok) else {
+                continue;
+            };
+            unsent.retain(|(id, outcome, at)| {
+                at.elapsed() < Duration::from_secs(3600) && client.settle(id, outcome).is_err()
+            });
+            let now = Utc::now();
+            let seen = sessions::read(&shared.paths.session_dir(), now);
+            // Taken out while the Hub is asked, so no lock is held over the network.
+            let list = std::mem::take(&mut *shared.pending.lock().unwrap());
+            let mut kept = Vec::new();
+            for mut p in list {
+                if !p.told {
+                    match tell_opened(&client, &p) {
+                        OpenedReply::Yes => p.told = true,
+                        // A Hub before the opened state: started at once, as the starter does.
+                        OpenedReply::OlderHub => {
+                            settle_and_tell(&app, &client, &mut unsent, &p.order, &p.outcome, None);
+                            continue;
+                        }
+                        OpenedReply::Gone => {
+                            request_gone(&app, &p.order);
+                            continue;
+                        }
+                        OpenedReply::NotYet => {}
+                    }
+                }
+                let started = pending::started(&seen, &p);
+                if !started && now - p.since() <= pending::SEND_WITHIN {
+                    kept.push(p);
+                    continue;
+                }
+                let mut outcome = p.outcome.clone();
+                if !started {
+                    outcome.state = "failed".into();
+                    outcome.error = Some(format!(
+                        "Claude Desktop's prompt wasn't sent within {} minutes",
+                        pending::SEND_WITHIN.num_minutes()
+                    ));
+                }
+                match client.settle(&p.order.id, &outcome) {
+                    // Out of reach: sent again at the next turn, for a while.
+                    Err(hub::Error::Network(_)) if now - p.since() <= pending::KEEP_UNSENT => {
+                        kept.push(p);
+                    }
+                    Err(hub::Error::Network(e)) => log(
+                        &shared.paths,
+                        &format!("#{}: the Hub never heard how it went ({e})", p.order.number),
+                    ),
+                    Err(hub::Error::Status(404, _)) if started => request_gone(&app, &p.order),
+                    _ => tell(&app, &p.order, &outcome, None),
+                }
+            }
+            let mut list = shared.pending.lock().unwrap();
+            list.extend(kept);
+            pending::save(&pending::file(&shared.paths), &list);
+        }
+    });
+}
+
+/// Tells its person how a request went, and where Claude shows (`note`: why not where they chose).
+fn tell(app: &AppHandle, order: &starts::Order, outcome: &starts::Outcome, note: Option<&str>) {
+    let attach = outcome.agent.as_deref().unwrap_or(&order.name);
+    let where_ = match outcome.opened.as_deref() {
+        Some("desktop") => "In Claude Desktop.".to_string(),
+        Some("terminal") => format!(
+            "Open in a terminal window (closing it leaves it running: claude attach {attach})."
+        ),
+        _ => format!(
+            "{}claude attach {attach} opens it.",
+            note.map(|n| format!("{n}. ")).unwrap_or_default()
+        ),
+    };
+    let (title, body) = match outcome.state.as_str() {
+        "started" if order.is_review() => (
+            format!("Claude reviews #{}", order.number),
+            format!(
+                "In {}. {where_} It waits for your word before posting.",
+                order.name
+            ),
+        ),
+        "started" => (
+            format!("Claude started on #{}", order.number),
+            format!("In the task {}. {where_}", order.name),
+        ),
+        "failed" => (
+            format!("Couldn't start #{}", order.number),
+            outcome.error.clone().unwrap_or_default(),
+        ),
+        _ => return,
+    };
+    let _ = app.notification().builder().title(title).body(body).show();
+}
+
+/// One request: what it takes checked, put to the person here, then carried out, with why it
+/// doesn't show where they chose. None when it went meanwhile (an hour passed while the dialog
+/// waited, the Hub restarted): nothing was done.
 fn start_one(
     app: &AppHandle,
     config: &Config,
     client: &hub::Client,
     order: &starts::Order,
-) -> Option<starts::Outcome> {
+) -> Option<(starts::Outcome, Option<String>, Vec<String>)> {
     let out = |state: &str, error: Option<String>, agent: Option<String>| starts::Outcome {
         machine: config.machine.clone(),
         state: state.into(),
         error,
         agent,
+        opened: None,
     };
     if let Err(why) = starts::check(order, config.slug()) {
-        return Some(out("failed", Some(why), None));
+        return Some((out("failed", Some(why), None), None, Vec::new()));
     }
     let repo = PathBuf::from(&config.repo);
     // What it would fail on, said before the person is asked.
     let tools = match starts::ready(order, &repo) {
         Ok(t) => t,
-        Err(why) => return Some(out("failed", Some(why), None)),
+        Err(why) => return Some((out("failed", Some(why), None), None, Vec::new())),
     };
     let (asks, heading) = if order.is_review() {
         ("Review", "Aurora Hub: start a review")
@@ -785,6 +991,7 @@ fn start_one(
             order,
             &starts::work_dir(&repo),
             tools.reuse,
+            config.open_starts_in(),
         ))
         .title(heading)
         .buttons(MessageDialogButtons::OkCancelCustom(
@@ -793,7 +1000,7 @@ fn start_one(
         ))
         .blocking_show();
     if !yes {
-        return Some(out("refused", None, None));
+        return Some((out("refused", None, None), None, Vec::new()));
     }
     // Still asked: the person may have answered long after the hour.
     let still = client
@@ -811,10 +1018,36 @@ fn start_one(
             .show();
         return None;
     }
-    Some(match starts::carry_out(order, &repo, &tools) {
-        Ok(agent) => out("started", None, agent),
-        Err(e) => out("failed", Some(e), None),
-    })
+    let open_link = |url: &str| {
+        // On Linux, xdg-open with the session's environment, not the opener's AppImage one.
+        #[cfg(target_os = "linux")]
+        return terminal::xdg_open(url);
+        #[cfg(not(target_os = "linux"))]
+        app.opener()
+            .open_url(url, None::<&str>)
+            .map_err(|e| e.to_string())
+    };
+    // The sessions in the task's folder before Claude Desktop opens: never the one it starts.
+    let known = pending::known(
+        &sessions::read(&app.state::<State>().paths.session_dir(), Utc::now()),
+        &order.name,
+    );
+    Some(
+        match starts::carry_out(order, &repo, &tools, config.open_starts_in(), &open_link) {
+            Ok(s) => {
+                if let Some(n) = &s.note {
+                    log(
+                        &app.state::<State>().paths,
+                        &format!("#{}: {n}", order.number),
+                    );
+                }
+                let mut o = out("started", None, s.agent);
+                o.opened = Some(s.opened.as_str().into());
+                (o, s.note, known)
+            }
+            Err(e) => (out("failed", Some(e), None), None, Vec::new()),
+        },
+    )
 }
 
 fn spawn_watcher(app: AppHandle, shared: State) {
@@ -883,6 +1116,7 @@ struct SetupInfo {
     brief: bool,
     answer_from_hub: bool,
     start_from_hub: bool,
+    open_starts_in: String,
     hook_installed: bool,
     claude_settings_file: String,
     autostart: bool,
@@ -926,6 +1160,7 @@ async fn get_setup(app: AppHandle, state: tauri::State<'_, State>) -> Result<Set
         brief: config.brief(),
         answer_from_hub: config.answer_from_hub(),
         start_from_hub: config.start_from_hub(),
+        open_starts_in: config.open_starts_in().as_str().into(),
         hook_installed: hook::installed_command(&file).is_some(),
         claude_settings_file: file.to_string_lossy().into_owned(),
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
@@ -964,6 +1199,9 @@ struct SetupInput {
     /// Absent from an older window: off.
     #[serde(default)]
     start_from_hub: bool,
+    /// "terminal", "background" or "desktop"; absent from an older window: the saved one.
+    #[serde(default)]
+    open_starts_in: Option<String>,
 }
 
 fn on() -> bool {
@@ -1036,6 +1274,11 @@ async fn save_setup(
         // Only with the hook, which asks.
         answer_from_hub: (input.answer_from_hub && input.hook).then_some(true),
         start_from_hub: input.start_from_hub.then_some(true),
+        open_starts_in: input
+            .open_starts_in
+            .as_deref()
+            .map(|s| terminal::OpenIn::parse(Some(s)).as_str().to_string())
+            .or(old.open_starts_in.clone()),
         app: true,
     };
     let tasks = client

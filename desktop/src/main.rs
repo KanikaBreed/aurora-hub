@@ -13,9 +13,11 @@ mod git;
 mod hook;
 mod hub;
 mod legacy;
+mod pending;
 mod report;
 mod sessions;
 mod starts;
+mod terminal;
 mod text;
 mod token;
 

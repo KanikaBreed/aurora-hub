@@ -1,7 +1,8 @@
 // Start work from the Hub (C3, src/work/starts.ts): on an issue you may take,
 // one of your PCs whose desktop app asks for requests ("Let me start tasks
 // from the Hub" ticked) is asked to start a task; it asks you there first,
-// makes the worktree and starts Claude in the background, and the Hub claims
+// makes the worktree and starts Claude (where that PC shows it: a terminal,
+// Claude Desktop or the background), and the Hub claims
 // the issue once it started. Yours alone: never under View as.
 //
 // Review on my PC, the same way for a PR you may review: the PC makes (or
@@ -18,11 +19,13 @@ interface Start {
   number: number;
   machine: string;
   name: string;
-  state: 'asked' | 'started' | 'refused' | 'failed';
+  state: 'asked' | 'opened' | 'started' | 'refused' | 'failed';
   /** A PR's review; none: work on an issue. */
   what?: 'review';
   error?: string;
   agent?: string;
+  /** Where it shows on the PC; absent from an older app (the background). */
+  opened?: 'terminal' | 'background' | 'desktop';
   claim?: string;
 }
 
@@ -39,7 +42,8 @@ export function useStarts(on = true) {
   return useQuery<Starts>({
     queryKey: ['starts'],
     enabled: on && !viewAs,
-    refetchInterval: (q) => (q.state.data?.starts.some((s) => s.state === 'asked') ? 3000 : 30_000),
+    refetchInterval: (q) =>
+      q.state.data?.starts.some((s) => s.state === 'asked' || s.state === 'opened') ? 3000 : 30_000,
     retry: (n, e) => n < 2 && !/^4\d\d$/.test((e as Error).message),
     queryFn: async ({ signal }) => {
       const r = await fetch('/api/work/starts', { signal });
@@ -49,20 +53,34 @@ export function useStarts(on = true) {
   });
 }
 
+/** Where a started session shows on its PC. */
+function whereText(s: Start): string {
+  const attach = `claude attach ${s.agent ?? s.name}`;
+  if (s.opened === 'desktop') return 'open in Claude Desktop there';
+  if (s.opened === 'terminal') return `open in a terminal window there (${attach} if it was closed)`;
+  return `${attach} opens it there`;
+}
+
 /** Where a request stands, in a few words. */
 function stateText(s: Start): { text: string; tone: string; title?: string } {
   if (s.state === 'asked') return { text: `Asked ${s.machine}: confirm there`, tone: 'muted' };
+  if (s.state === 'opened')
+    return {
+      text: `Open in Claude Desktop on ${s.machine}: send its prompt there`,
+      tone: 'muted',
+      title: `In the worktree ${s.name}. Claimed once its prompt is sent; not sent within 30 minutes, it ends.`,
+    };
   if (s.state === 'started' && s.what === 'review')
     return {
       text: `Claude reviews it on ${s.machine}`,
       tone: 'success',
-      title: `In the worktree ${s.name}: claude attach ${s.agent ?? s.name} opens it there. It drafts the review and waits for your word before posting${s.claim ? `. Not claimed: ${s.claim}` : ''}`,
+      title: `In the worktree ${s.name}: ${whereText(s)}. It drafts the review and waits for your word before posting${s.claim ? `. Not claimed: ${s.claim}` : ''}`,
     };
   if (s.state === 'started')
     return {
       text: `Started on ${s.machine}`,
       tone: 'success',
-      title: `Claude works on it in the task ${s.name}: claude attach ${s.agent ?? s.name} opens it there${s.claim ? `. Not claimed: ${s.claim}` : ''}`,
+      title: `Claude works on it in the task ${s.name}: ${whereText(s)}${s.claim ? `. Not claimed: ${s.claim}` : ''}`,
     };
   if (s.state === 'refused') return { text: `Not now on ${s.machine}`, tone: 'muted' };
   return { text: `Couldn't start on ${s.machine}`, tone: 'danger', title: s.error };
@@ -83,7 +101,7 @@ export function StartOnPc({ n }: { n: number }) {
   if (!data) return null;
   const latest = data.starts.find((s) => s.number === n && !s.what);
   // Asked or started: where it stands; refused or failed: asked again from here.
-  if (latest && (latest.state === 'asked' || latest.state === 'started')) {
+  if (latest && (latest.state === 'asked' || latest.state === 'opened' || latest.state === 'started')) {
     const st = stateText(latest);
     return (
       <span className={`start-state tone-${st.tone}`} title={st.title}>
@@ -140,7 +158,7 @@ export function ReviewOnPc({ n }: { n: number }) {
     if (started) void qc.invalidateQueries({ queryKey: ['pr', n] });
   }, [started, n, qc]);
   if (!data) return null;
-  if (latest && (latest.state === 'asked' || latest.state === 'started')) {
+  if (latest && (latest.state === 'asked' || latest.state === 'opened' || latest.state === 'started')) {
     const st = stateText(latest);
     return (
       <span className={`start-state tone-${st.tone}`} title={st.title}>

@@ -15,6 +15,7 @@ import {
 import { useMutation } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useState } from 'react';
 import { type Ask, AskList, useAsks } from './asks';
+import { ClaimButton } from './ClaimButton';
 import { ISSUES_FIRST, ISSUES_MORE, issueFold, weekWords } from './duty';
 import { useStars } from './Highlight';
 import { useOpenIssue } from './IssuePanel';
@@ -367,29 +368,6 @@ function SeenButton({ itemKey }: { itemKey: string }) {
         onClick={() => seen.mutate()}
       >
         Seen it
-      </button>
-    </>
-  );
-}
-
-/**
- * Claims an issue open in a dev's areas, offered to them, or free under an epic (its page), as Contribute
- * does: theirs at the next push.
- */
-export function ClaimButton({ n }: { n: number }) {
-  const claim = useMutation({ mutationFn: () => put(`/api/contribute/claims/${n}`, {}) });
-  return (
-    <>
-      {claim.error ? <span className="tone-danger">{claim.error.message}</span> : null}
-      <button
-        type="button"
-        className="button"
-        aria-label={`Claim #${n}`}
-        data-writes=""
-        disabled={claim.isPending || claim.isSuccess}
-        onClick={() => claim.mutate()}
-      >
-        Claim
       </button>
     </>
   );

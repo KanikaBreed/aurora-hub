@@ -371,9 +371,34 @@ describe.skipIf(!pwsh)("the hook's state, as the report tells it", { timeout: 60
     expect(state(`\ufeff${JSON.stringify({ hooks: all })}`)).toBe('on');
   });
 
-  it("is partial without the Hub tools' entry, or with some events", () => {
+  it("is partial without the Hub tools' entry or the gh pr one, or with some events", () => {
     expect(state(JSON.stringify({ hooks: { ...all, PostToolUse: [all.PostToolUse[0]] } }))).toBe('partial');
+    expect(state(JSON.stringify({ hooks: { ...all, PostToolUse: [all.PostToolUse[1]] } }))).toBe('partial');
     expect(state(JSON.stringify({ hooks: { SessionStart: [ours()] } }))).toBe('partial');
+  });
+
+  it("refuses to install the script's hook beside the desktop app's", () => {
+    const dir = mkdtempSync(join(tmpdir(), 'hub-app-hook-'));
+    const file = join(dir, 'settings.json');
+    const app = { type: 'command', command: '"/opt/Aurora Hub/aurora-hub" claude-hook' };
+    writeFileSync(file, JSON.stringify({ hooks: { Stop: [{ hooks: [app] }] } }));
+    const env = `$env:CLAUDE_CONFIG_DIR = ${quoted(dir)}; $OnWindows = $false; $Installed = '/c/hub-reporter.ps1'; $HubToolsMatcher = 'mcp__aurora-hub__.*'`;
+    const fns = [
+      'Read-JsonText',
+      'Test-AppHookCommand',
+      'Test-DesktopAppHook',
+      'Get-PwshPath',
+      'Get-HookCommand',
+      'Get-ClaudeSettingsFile',
+      'Set-ClaudeHook',
+    ];
+    expect(
+      withFunctions(fns, `${HOOK_GLOBALS}; ${env}\ntry { $null = Set-ClaudeHook; 'added' } catch { 'refused' }`),
+    ).toBe('refused');
+    expect(JSON.parse(readFileSync(file, 'utf8')).hooks.Stop[0].hooks[0].command).toBe(app.command);
+    writeFileSync(file, JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'mine' }] }] } }));
+    expect(withFunctions(fns, `${HOOK_GLOBALS}; ${env}\n$null = Set-ClaudeHook; 'added'`)).toBe('added');
+    expect(JSON.parse(readFileSync(file, 'utf8')).hooks.Stop[0].hooks[0].command).toBe('mine');
   });
 
   it('is off with none, no file, or every hook turned off', () => {

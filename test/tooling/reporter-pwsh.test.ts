@@ -787,4 +787,17 @@ describe.skipIf(!pwsh || !hasGit())('what the review found', { timeout: 120_000 
     expect(setup.indexOf('Add-ClaudeHook')).toBeGreaterThan(-1);
     expect(setup.indexOf('Add-ClaudeHook')).toBeLessThan(setup.indexOf('Install-Service'));
   });
+
+  // PowerShell's names ignore case, and a parameter keeps its validation as a
+  // variable: `$brief = $true` in -Setup was the -Brief parameter, and stopped it.
+  it('never assigns to a parameter that only takes some values', () => {
+    const out = run(`
+      $ast = [System.Management.Automation.Language.Parser]::ParseFile(${quoted(SCRIPT)}, [ref]$null, [ref]$null)
+      $checked = @($ast.ParamBlock.Parameters | Where-Object { @($_.Attributes | Where-Object { $_.TypeName.Name -like 'Validate*' }).Count } | ForEach-Object { $_.Name.VariablePath.UserPath })
+      $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] }, $true) |
+        Where-Object { $_.Left -is [System.Management.Automation.Language.VariableExpressionAst] -and $checked -contains $_.Left.VariablePath.UserPath } |
+        ForEach-Object { "$($_.Extent.StartLineNumber): $($_.Extent.Text)" }
+      "checked: $($checked -join ', ')"`);
+    expect(out).toBe('checked: Brief');
+  });
 });

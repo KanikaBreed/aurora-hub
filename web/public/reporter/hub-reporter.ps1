@@ -132,9 +132,13 @@ function Write-Log([string]$Message) {
 
 # ConvertFrom-Json in PowerShell 6+ turns ISO-like strings into dates, which
 # would rewrite an agent's status or a task name that looks like one; DateKind
-# String (PowerShell 7.5+) keeps the text as the desktop app reads it.
+# String (PowerShell 7.5+) keeps the text as the desktop app reads it. Looked
+# up once: the hook reads JSON on every Claude Code event.
 function Read-JsonText([string]$Text) {
-  if ((Get-Command ConvertFrom-Json).Parameters.ContainsKey('DateKind')) {
+  if ($null -eq $script:JsonDateKind) {
+    $script:JsonDateKind = (Get-Command ConvertFrom-Json).Parameters.ContainsKey('DateKind')
+  }
+  if ($script:JsonDateKind) {
     return ($Text | ConvertFrom-Json -DateKind String)
   }
   return ($Text | ConvertFrom-Json)
@@ -1255,8 +1259,9 @@ if ($Setup) {
   $token = (New-Object System.Net.NetworkCredential('', $secure)).Password.Trim()
   if (-not $token -and $old) { $token = $old.token }
 
-  $brief = if ($old -and $old.PSObject.Properties.Name -contains 'brief' -and $old.brief -is [bool]) { $old.brief } else { $true }
-  $config = [ordered]@{ hub = $Hub; repo = $repo; machine = $machine; token = $token; base = 'origin/main'; brief = $brief }
+  # Not $brief: that is the -Brief parameter, which only takes 'on' or 'off'.
+  $keepBrief = if ($old -and $old.PSObject.Properties.Name -contains 'brief' -and $old.brief -is [bool]) { $old.brief } else { $true }
+  $config = [ordered]@{ hub = $Hub; repo = $repo; machine = $machine; token = $token; base = 'origin/main'; brief = $keepBrief }
   $slug = Get-ExpectedRepo $config
   if (-not (Test-Checkout $repo $slug)) {
     Write-Host "$repo is not a clone of $slug (none of its remotes is github.com/$slug)."

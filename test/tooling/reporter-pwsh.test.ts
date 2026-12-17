@@ -241,6 +241,7 @@ describe.skipIf(!pwsh || !hasGit())('what the reporter reads from git', { timeou
           'ConvertTo-Utc',
           'Get-Worktrees',
           'Get-TaskInfo',
+          'Read-JsonText',
           'Get-Sessions',
           'Test-Checkout',
           'Get-Report',
@@ -360,10 +361,10 @@ describe.skipIf(!pwsh)("the hook's state, as the report tells it", { timeout: 60
     const dir = mkdtempSync(join(tmpdir(), 'hub-claude-'));
     const file = join(dir, 'settings.json');
     if (settings !== null) writeFileSync(file, settings);
-    return withFunctions(['Get-HookState'], `${HOOK_GLOBALS}\n${json(`Get-HookState ${quoted(file)}`)}`).replaceAll(
-      '"',
-      '',
-    );
+    return withFunctions(
+      ['Read-JsonText', 'Get-HookState'],
+      `${HOOK_GLOBALS}\n${json(`Get-HookState ${quoted(file)}`)}`,
+    ).replaceAll('"', '');
   };
 
   it('is on with every entry, the Hub tools one included', () => {
@@ -577,7 +578,7 @@ describe.skipIf(!pwsh)('the sessions a report sends', { timeout: 60_000 }, () =>
 
     const out = JSON.parse(
       withFunctions(
-        ['ConvertTo-Iso', 'ConvertTo-Utc', 'Get-StatusText', 'Get-RemoteId', 'Get-Sessions'],
+        ['Read-JsonText', 'ConvertTo-Iso', 'ConvertTo-Utc', 'Get-StatusText', 'Get-RemoteId', 'Get-Sessions'],
         `$SessionDir = ${quoted(dir)}; $SessionHideHours = 12; $MaxSessions = 20
          (Get-Sessions)['hud'] | ConvertTo-Json -Depth 5 -Compress`,
       ),
@@ -719,6 +720,9 @@ describe.skipIf(!pwsh)('a hook an older version set', { timeout: 60_000 }, () =>
     writeFileSync(join(claude, 'settings.json'), JSON.stringify(v9));
     const env = `$env:CLAUDE_CONFIG_DIR = ${quoted(claude)}; $OnWindows = $false; $Installed = '/c/hub-reporter.ps1'; $HubToolsMatcher = 'mcp__aurora-hub__.*'`;
     const fns = [
+      'Read-JsonText',
+      'Test-AppHookCommand',
+      'Test-DesktopAppHook',
       'Get-PwshPath',
       'Get-HookCommand',
       'Get-ClaudeSettingsFile',
@@ -750,7 +754,15 @@ describe.skipIf(!pwsh || !hasGit())('what the review found', { timeout: 120_000 
     const report = { machine: 'desk', version: '10', tasks: [{ name: 'hud' }], sessions: [] };
     const out = JSON.parse(
       withFunctions(
-        ['ConvertTo-Iso', 'ConvertTo-Utc', 'Get-StatusText', 'Get-RemoteId', 'Get-Sessions', 'ConvertTo-ReportJson'],
+        [
+          'Read-JsonText',
+          'ConvertTo-Iso',
+          'ConvertTo-Utc',
+          'Get-StatusText',
+          'Get-RemoteId',
+          'Get-Sessions',
+          'ConvertTo-ReportJson',
+        ],
         `$SessionDir = ${quoted(sessions)}; $SessionHideHours = 12; $MaxSessions = 20
          $r = [ordered]@{ machine = 'desk'; version = '10'; tasks = @([ordered]@{ name = 'hud'; sessions = @((Get-Sessions)['hud']) }); sessions = @() }
          ConvertTo-ReportJson $r`,
@@ -771,7 +783,7 @@ describe.skipIf(!pwsh || !hasGit())('what the review found', { timeout: 120_000 
       tasks: [{ name: 'hud', lines: ['PR #43: Fix the failing checks', 'Issue #904: Test it'] }],
     });
     const out = withFunctions(
-      ['Get-BriefFile', 'Get-BriefLine', 'Write-Whole', 'Save-Briefing', 'Get-BriefText'],
+      ['Read-JsonText', 'Get-BriefFile', 'Get-BriefLine', 'Write-Whole', 'Save-Briefing', 'Get-BriefText'],
       `${PS51_JSON}
        $BriefingDir = ${quoted(dir)}; Save-Briefing (${decode(answer)} | Microsoft.PowerShell.Utility\\ConvertFrom-Json)
        $start = Get-BriefText 'SessionStart' 'hud' 'aaaa0001'
